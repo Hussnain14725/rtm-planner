@@ -1,0 +1,8 @@
+numpy>=2.0
+pandas>=2.2
+scikit-learn>=1.5
+ortools>=9.10
+duckdb>=1.1
+streamlit>=1.40
+plotly>=5.20
+pydeck>=0.9

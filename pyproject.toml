@@ -1,0 +1,18 @@
+[project]
+name = "rtm-planner"
+version = "0.1.0"
+description = "Route-to-market planner for FMCG sales and distribution managers (synthetic data)"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: end-to-end tests that run the dashboard"]
+filterwarnings = ["ignore::DeprecationWarning"]
