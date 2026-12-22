@@ -30,7 +30,7 @@ def test_new_distributor_reports_viability(baseline):
 def test_compare_table(baseline, replan, more):
     """FR-12"""
     t = planner.compare([baseline.current, replan, more])
-    assert list(t.columns) == ["Today", "Redraw beats", "Same team, more outlets"]
+    assert list(t.columns) == ["Today", "Redraw plan", "Same team, more customers"]
     assert "numeric_distribution" in t.index
 
 

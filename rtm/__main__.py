@@ -1,9 +1,13 @@
 """Command line.
 
     python -m rtm template  my_template.xlsx            empty input workbook with instructions
-    python -m rtm demo-data demo_input.xlsx             the synthetic city as a filled example
+    python -m rtm demo-data demo_input.xlsx             a synthetic demo region as a filled example
     python -m rtm check     my_data.xlsx                import checks only
     python -m rtm plan      my_data.xlsx --out plan.xlsx [--scenario more|replan] [--assumptions a.json]
+
+Every command except template takes --industry fmcg|fertilizer|generic (default fmcg), which sets the
+default assumptions, the demo region and the words used in the action plan. A saved assumptions file
+replaces the industry's assumptions but keeps its words.
 
 my_data can be an .xlsx workbook (sheets outlets, distributors, monthly) or a folder of CSVs.
 """
@@ -15,7 +19,9 @@ import sys
 import time
 from pathlib import Path
 
-from .config import DEFAULT, Assumptions
+from .config import Assumptions
+from .profiles import PROFILES
+from .profiles import get as get_profile
 
 
 def _report(report) -> None:
@@ -42,6 +48,9 @@ def main(argv=None) -> int:
     p.add_argument("--scenario", choices=["more", "replan"], default="more",
                    help="more = same team, more outlets (default); replan = same outlets, redrawn beats")
     p.add_argument("--assumptions", help="JSON file saved from the dashboard")
+    for sp in (d, c, p):
+        sp.add_argument("--industry", choices=list(PROFILES), default="fmcg",
+                        help="sets default assumptions, the demo region and the words used (default fmcg)")
     args = ap.parse_args(argv)
 
     if args.cmd == "template":
@@ -52,12 +61,13 @@ def main(argv=None) -> int:
     if args.cmd == "demo-data":
         from .generate import generate, to_input_tables
         from .templates import tables_workbook
-        Path(args.out).write_bytes(tables_workbook(to_input_tables(generate())))
+        Path(args.out).write_bytes(tables_workbook(to_input_tables(generate(industry=args.industry))))
         print(f"Wrote {args.out}")
         return 0
 
     from .ingest import prepare, read_tables
-    a = DEFAULT
+    prof = get_profile(args.industry)
+    a = prof.assumptions
     if getattr(args, "assumptions", None):
         a = Assumptions.from_dict(json.loads(Path(args.assumptions).read_text()))
     data, report = prepare(read_tables(args.input), a)
@@ -78,10 +88,10 @@ def main(argv=None) -> int:
     if args.scenario == "more":
         chosen = planner.scenario_same_bookers_more_outlets(b)
         results.append(chosen)
-    Path(args.out).write_bytes(action_plan_workbook(b, chosen, results, report))
+    Path(args.out).write_bytes(action_plan_workbook(b, chosen, results, report, terms=prof.terms))
     s, n = b.current.summary, chosen.summary
-    print(f"Planned in {time.time() - t0:.0f} s. {chosen.name}: outlets {s['active_outlets']:,} -> "
-          f"{n['active_outlets']:,}, bookers {s['bookers']} -> {n['bookers']}.")
+    print(f"Planned in {time.time() - t0:.0f} s. {chosen.name}: {prof.terms.outlets} {s['active_outlets']:,} -> "
+          f"{n['active_outlets']:,}, {prof.terms.reps} {s['bookers']} -> {n['bookers']}.")
     print(f"Wrote {args.out}")
     return 0
 

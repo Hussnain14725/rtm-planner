@@ -19,7 +19,15 @@ from .config import DEFAULT, Assumptions
 from .coverage import cell_opportunities, numeric_distribution, outlet_opportunities
 from .economics import distributor_pnl
 from .scorecard import build_scorecard
-from .sizing import PlanResult, assign_fortnight, build_beats, evaluate_plan, plan_feasible, plan_kpis, size_distributor
+from .sizing import (
+    PlanResult,
+    assign_cycle_week,
+    build_beats,
+    evaluate_plan,
+    plan_feasible,
+    plan_kpis,
+    size_distributor,
+)
 
 STOCK_DAYS_TARGET = 12.0
 
@@ -27,7 +35,7 @@ STOCK_DAYS_TARGET = 12.0
 @dataclass
 class DistributorPlan:
     distributor_id: str
-    outlets: pd.DataFrame          # outlets served, with booker_id / beat_day / fortnight_week
+    outlets: pd.DataFrame          # outlets served, with booker_id / beat_day / cycle_week
     result: PlanResult
     kpis: dict
     pnl: dict
@@ -116,14 +124,14 @@ def run_baseline(data: dict, a: Assumptions = DEFAULT) -> Baseline:
             continue
         if o.beat_day.notna().all() and o.booker_id.notna().all():
             o["beat_day"] = o.beat_day.astype(int)
-            o["fortnight_week"] = assign_fortnight(o)
+            o["cycle_week"] = assign_cycle_week(o, a)
         else:
             # no usable beats given: today's team on the planner's beats
             o = build_beats(o.drop(columns=["booker_id", "beat_day"]), max(int(r.bookers), 1), did, a)
             rebuilt.append(did)
         res = evaluate_plan(o, {did: depots[did]}, a, keep_routes=True)
         plans[did] = _finish(did, o, res, a)
-    desc = "Current coverage and today's beats"
+    desc = "Current coverage and today's visit plan"
     if rebuilt:
         desc += f" (no beats given for {', '.join(rebuilt)}: planner's beats with today's team used instead)"
     current = summarise("Today", desc, plans, len(outlets), a)
@@ -174,10 +182,10 @@ def scenario_replan(b: Baseline) -> ScenarioResult:
     """Option B: same outlets, beats redrawn, fewest bookers that fit the day."""
     a, dists = b.a, b.data["distributors"]
     depots = depots_of(dists)
-    jobs = [(did, p.outlets.drop(columns=["booker_id", "beat_day", "fortnight_week"]), depots[did], a)
+    jobs = [(did, p.outlets.drop(columns=["booker_id", "beat_day", "cycle_week"]), depots[did], a)
             for did, p in b.current.plans.items()]
     plans = dict(parallel_map(_replan_one, jobs))
-    return summarise("Redraw beats", "Same outlets; beats redrawn and bookers right-sized", plans,
+    return summarise("Redraw plan", "Same customers; visit plan redrawn and team right-sized", plans,
                      len(b.data["outlets"]), a)
 
 
@@ -224,15 +232,15 @@ def scenario_same_bookers_more_outlets(b: Baseline) -> ScenarioResult:
         did, n = r.distributor_id, max(int(r.bookers), 1)
         if did not in b.current.plans:
             continue
-        base = b.current.plans[did].outlets.drop(columns=["booker_id", "beat_day", "fortnight_week"]).copy()
+        base = b.current.plans[did].outlets.drop(columns=["booker_id", "beat_day", "cycle_week"]).copy()
         base["is_new"] = False
         cand = opps[(opps.suggested_distributor == did) & ~opps.needs_new_distributor]
         cand = cand.sort_values("rs_per_booker_min", ascending=False)
         cand = outlets.loc[cand.index].assign(is_new=True, distributor_id=did)
         jobs.append((did, n, base, cand, depots[did], a))
     plans = dict(parallel_map(_more_one, jobs))
-    return summarise("Same team, more outlets",
-                     "Today's bookers; beats redrawn and freed time used on the best uncovered outlets",
+    return summarise("Same team, more customers",
+                     "Today's team; visit plan redrawn and freed time used on the best uncovered customers",
                      plans, len(outlets), a)
 
 
@@ -257,7 +265,7 @@ def scenario_new_distributor(b: Baseline, area: str = "Shahdara", name: str = "N
     plans = dict(b.current.plans)
     plans[did] = _finish(did, plan, res, a, trace)
     r = summarise(f"New distributor in {area}",
-                  f"{name} at ({lat:.4f}, {lon:.4f}) covering class {'/'.join(classes)} outlets"
+                  f"{name} at ({lat:.4f}, {lon:.4f}) covering class {'/'.join(classes)} customers"
                   + ("" if "C" in classes else f" and {c_share:.0%} of class C")
                   + f" in {area}; others unchanged", plans, len(outlets), a)
     r.summary["new_distributor"] = dict(area=area, lat=lat, lon=lon, outlets=len(o), bookers=n,

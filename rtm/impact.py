@@ -59,24 +59,28 @@ def brief_model(i: BriefInputs) -> pd.DataFrame:
     return df
 
 
-def measured(today: dict, replan: dict, more: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Levers measured on the synthetic city. Inputs are ScenarioResult.summary dicts.
+def measured(today: dict, replan: dict, more: dict, terms=None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Levers measured on the loaded data. Inputs are ScenarioResult.summary dicts; terms is a profiles.Terms.
 
     Returns (rupee levers, operating measures).
     """
+    if terms is None:
+        from .profiles import FMCG
+        terms = FMCG.terms
+    T = terms
     rows = [
-        ("Fuel (redraw beats)", today["fuel_rs_pm"] - replan["fuel_rs_pm"]),
-        ("Booker cost (redraw beats, fewer bookers)", today["booker_cost_rs_pm"] - replan["booker_cost_rs_pm"]),
-        ("Sales (same team, more outlets)", more["sales_rs_pm"] - today["sales_rs_pm"]),
+        (f"Fuel (redraw {T.beat}s)", today["fuel_rs_pm"] - replan["fuel_rs_pm"]),
+        (f"{T.cap('rep')} cost (redraw {T.beat}s, fewer {T.reps})", today["booker_cost_rs_pm"] - replan["booker_cost_rs_pm"]),
+        (f"Sales (same team, more {T.outlets})", more["sales_rs_pm"] - today["sales_rs_pm"]),
     ]
     df = pd.DataFrame(rows, columns=["lever", "per_month_rs"])
     df["per_year_rs"] = df.per_month_rs * 12
     extra = [
-        ("Bookers needed for today's outlets", today["bookers"], replan["bookers"]),
-        ("Outlets covered with today's bookers", today["active_outlets"], more["active_outlets"]),
+        (f"{T.cap('reps')} needed for today's {T.outlets}", today["bookers"], replan["bookers"]),
+        (f"{T.cap('outlets')} covered with today's {T.reps}", today["active_outlets"], more["active_outlets"]),
         ("Numeric distribution", today["numeric_distribution"], more["numeric_distribution"]),
         ("km per productive call", today["km_per_productive_call"], replan["km_per_productive_call"]),
-        ("Calls per booker per day", today["calls_per_day"], replan["calls_per_day"]),
+        (f"Calls per {T.rep} per day", today["calls_per_day"], replan["calls_per_day"]),
         ("Spread of daily calls (sd)", today["calls_per_day_sd"], replan["calls_per_day_sd"]),
     ]
     return df, pd.DataFrame(extra, columns=["measure", "today", "with_planner"])

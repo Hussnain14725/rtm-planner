@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | RTM-SDD |
-| Version | 1.1, 22 December 2026 |
+| Version | 1.2, 23 December 2026 |
 | Structure | Views and decisions in the spirit of ISO/IEC/IEEE 42010 (architecture description), kept short |
 
 ## 1. Context
@@ -36,7 +36,8 @@ End-to-end flow (0.2.0):
 | Module | Responsibility | Requirements |
 |--------|----------------|--------------|
 | `rtm/config.py` | All assumptions as frozen dataclasses | NFR-03 |
-| `rtm/generate.py` | Synthetic city with planted distributor profiles | FR-01, NFR-07 |
+| `rtm/profiles.py` | Industry profiles: words, default assumptions, demo; visit-policy text | FR-22, FR-23 |
+| `rtm/generate.py` | Synthetic demo regions (beverage city, fertilizer district) with planted distributor profiles | FR-01, FR-24, NFR-07 |
 | `rtm/geo.py` | Haversine distances, grid cells, local projection | FR-03, FR-07 |
 | `rtm/coverage.py` | Numeric distribution, outlet and cell opportunities, white space | FR-02, FR-03 |
 | `sql/scorecard.sql`, `rtm/scorecard.py` | Scorecard views, flags, suggested actions | FR-04, FR-05 |
@@ -71,8 +72,13 @@ x (service time + ride from its nearest neighbour) + a share of the ride from th
 booker-minute. Areas more than 6 km from every warehouse with no territory owner need a new distributor.
 
 **Beat design.** Balanced k-means splits a distributor's outlets into one patch per booker (equal weekly workload),
-each patch into three zones, and each zone into a Monday/Thursday, Tuesday/Friday or Wednesday/Saturday pair. Class A
-outlets sit on both days of their pair; B and C are split between the two days; C alternates fortnight weeks.
+each patch into three zones, and each zone into a Monday/Thursday, Tuesday/Friday or Wednesday/Saturday pair. Customers
+visited twice a week sit on both days of their pair; the rest are split between the two days.
+
+**Visit cycle.** The cycle is as long as the least frequent class: 1, 2 or 4 weeks. A customer visited fortnightly or
+every four weeks gets a week slot. Slots are dealt out in angular order around each rep-day, carrying the remainder
+from one rep-day to the next, so each week of the cycle has about the same calls and each week's route still sweeps
+the whole patch.
 
 **Routing.** Each beat day is an open path from the warehouse (morning briefing) through all its shops, solved with
 OR-Tools (path-cheapest-arc plus local search; guided local search optional). A dummy end node makes the path open.
@@ -96,3 +102,5 @@ booker pay, fuel, vans, warehouse, overheads. ROI = annual profit / (stock at co
 | DD-07 | The demo city goes through the same import checks as uploaded data | One code path, so the demo proves the import too | Separate loader for demo data |
 | DD-08 | Repair-and-report rather than reject on row-level problems; reject only when more than 20% of outlets are unusable | Real exports are messy; a manager should get a plan and a to-do list, not a refusal | Strict rejection of any bad row |
 | DD-09 | Excel as the output format | It is what TSOs and ASMs already use for the PJP | PDF report (not editable), database export |
+| DD-10 | One method with industry profiles (words + default assumptions), not a fork per industry | FMCG and fertilizer differ in numbers and vocabulary, not in the planning problem; one code path stays tested | Separate apps per industry; a free-text glossary |
+| DD-11 | Input column names stay fixed (`outlet_id`, `booker_id`, `*_cases`), with industry aliases (`dealer_code`, `so_id`, `*_bags`) | One data contract for every industry; files from any DMS or ERP still match | Renaming columns per industry |

@@ -1,8 +1,9 @@
 """Booker sizing and beats. Verifies FR-06, FR-07, FR-08."""
 import numpy as np
+import pytest
 
-from rtm.config import DEFAULT
-from rtm.sizing import balanced_kmeans, build_beats, expand_visits, plan_feasible, size_distributor
+from rtm.config import DEFAULT, VisitPolicy
+from rtm.sizing import balanced_kmeans, build_beats, cycle_weeks, expand_visits, plan_feasible, size_distributor
 
 
 def test_balanced_kmeans_balances_weight():
@@ -24,12 +25,33 @@ def test_visit_frequencies(data):
     plan = build_beats(_d01(data), 10, "D01")
     plan["distributor_id"] = "D01"
     v = expand_visits(plan)
+    assert cycle_weeks(DEFAULT) == 2
     per = v.groupby(["outlet_id", "outlet_class"]).size().reset_index(name="visits_2w")
     expected = {"A": 4, "B": 2, "C": 1}
     assert (per.visits_2w == per.outlet_class.map(expected)).all()
     # the two A visits fall on paired days (Mon/Thu, Tue/Fri, Wed/Sat)
     a = v[v.outlet_class == "A"].groupby("outlet_id").beat_day.agg(lambda s: tuple(sorted(set(s))))
     assert a.map(lambda t: len(t) == 2 and t[1] - t[0] == 3).all()
+
+
+def test_monthly_visit_cycle(data):
+    """FR-23: weekly, fortnightly and four-weekly visits over a four-week cycle, spread evenly over the weeks."""
+    a = DEFAULT.with_(visit=VisitPolicy(visits_per_week={"A": 1.0, "B": 0.5, "C": 0.25},
+                                        service_min=dict(DEFAULT.visit.service_min)))
+    plan = build_beats(_d01(data), 6, "D01", a)
+    plan["distributor_id"] = "D01"
+    v = expand_visits(plan, a)
+    assert cycle_weeks(a) == 4 and set(v.week) == {1, 2, 3, 4}
+    per = v.groupby(["outlet_id", "outlet_class"]).size().reset_index(name="n")
+    assert (per.n == per.outlet_class.map({"A": 4, "B": 2, "C": 1})).all()
+    calls = v.groupby("week").size()
+    assert calls.max() - calls.min() <= 0.05 * calls.mean()       # every week carries about the same load
+
+
+def test_visit_policy_rejects_unsupported_frequency():
+    """FR-23: only frequencies the planner can schedule are accepted."""
+    with pytest.raises(ValueError):
+        VisitPolicy(visits_per_week={"A": 3.0, "B": 1.0, "C": 0.5})
 
 
 def test_sizing_finds_smallest_feasible(data):

@@ -1,40 +1,58 @@
 # Route-to-market planner
 
-A decision tool for FMCG sales and distribution managers. It answers four questions a Head of Sales, RSM or ASM faces
-every quarter:
+A decision tool for sales and distribution managers in any company whose field team visits retailers or dealers that
+are supplied by distributors or depots: beverages and FMCG, fertilizer and agri inputs, and others such as cement,
+paint, pharma or tobacco. It answers four questions a Head of Sales, regional manager or area manager faces every
+quarter:
 
-1. **Where should we extend coverage next?** Uncovered outlets ranked by the sales a booker's time can win there, and
+1. **Where should we extend coverage next?** Uncovered customers ranked by the sales a rep's time can win there, and
    areas no warehouse can reach.
 2. **Which distributors should we grow, fix or replace?** A scorecard of numeric distribution, fill rate,
-   primary-over-secondary gap, stock days, cost per case and distributor ROI, with flags, reasons and a suggested action.
-3. **How many order bookers and beats does a territory need?** A workload model plus a route optimiser builds the beats
-   (A outlets twice a week, B weekly, C fortnightly) and finds the smallest team whose days fit.
-4. **What happens if we change the setup?** Redraw beats, keep the team and add outlets, or appoint a new distributor,
-   compared side by side before anyone acts.
+   primary-over-secondary gap, stock days, cost per case or bag and distributor ROI, with flags, reasons and a
+   suggested action.
+3. **How many reps and routes does a territory need?** A workload model plus a route optimiser builds the visit plan
+   and finds the smallest team whose days fit.
+4. **What happens if we change the setup?** Redraw the plan, keep the team and add customers, or appoint a new
+   distributor, compared side by side before anyone acts.
 
-It works end to end on a company's own data: download the template, fill in outlets, distributors and (optionally)
+It works end to end on a company's own data: download the template, fill in customers, distributors and (optionally)
 monthly sales, upload it, read the data check, explore the analysis and download an action plan in Excel with a
-journey plan for every booker. A synthetic Lahore-style city is included as a demo: real neighbourhood names, but every
-outlet, distributor and sale is made up.
+visit plan for every rep.
+
+## Industries
+
+Pick the industry at the top of the sidebar (or `--industry` on the command line). It sets the words on every screen
+and in the action plan, the visit rules, travel and cost defaults, and the demo. Every value stays editable, and the
+method is the same for all of them.
+
+| Industry | Customer / rep / unit | Visits (A / B / C) | Travel | Demo |
+|----------|-----------------------|--------------------|--------|------|
+| Beverages and FMCG | outlet / order booker / case | twice a week / weekly / fortnightly | motorbike in a city, up to 30 calls a day | Lahore-style city, 9,100 outlets, 5 distributors |
+| Fertilizer and agri inputs | dealer / sales officer / bag | weekly / fortnightly / every four weeks | car between towns, up to 8 calls a day | Sahiwal, Okara and Pakpattan-style district, 1,300 dealers, 5 distributors |
+| Other distributor or dealer network | customer / sales rep / unit | weekly / weekly / fortnightly | middle-of-the-road defaults | the FMCG city with neutral words |
+
+Both demos use real place names, but every customer, distributor and sale is made up. The defaults and their sources
+are in `docs/assumptions.md`.
 
 ## How it is used today, and what changes
 
-In most Pakistani FMCG sales teams the Territory Sales Officer builds the permanent journey plan in Excel, the ASM
-reviews KPIs weekly, beats are drawn from local knowledge and redrawn only after a big event. Coverage gaps and cost per
-case rarely sit on the same page. This planner puts them together and makes a redesign take minutes instead of days.
+In most Pakistani sales teams the field manager (a Territory Sales Officer in FMCG, a sales officer or area manager in
+fertilizer) builds the visit plan in Excel, the area manager reviews KPIs weekly, routes are drawn from local
+knowledge and redrawn only after a big event. Coverage gaps and cost to serve rarely sit on the same page. This
+planner puts them together and makes a redesign take minutes instead of days.
 
-## What it finds on the synthetic city
+## What it finds on the demos
 
-| Question | Answer from the planner |
-|----------|-------------------------|
-| Coverage | Numeric distribution is 54%. Shahdara (about 800 outlets) has no distributor within reach. |
-| Distributors | Canal Distributors is loading stock (68 stock days); Johar Enterprises covers only 42% of its territory; Model Town Agencies fills 79% of orders; Ravi Traders is healthy. These are the profiles planted in the data. |
-| Bookers | Today's 4,935 outlets need 36 bookers with redrawn beats, against 45 today. |
-| Same team, more outlets | The same 45 bookers can cover about 7,300 outlets (numeric distribution 80%). |
-| New distributor | A standalone distributor in Shahdara would earn about 0% ROI, well below the 25% a distributor needs. The planner points to a sub-distributor arrangement or a higher incentive instead. |
+| Question | Beverage city | Fertilizer district |
+|----------|---------------|---------------------|
+| Coverage | Numeric distribution 54%. Shahdara (about 800 outlets) has no distributor within reach. | Numeric distribution 44%. Pakpattan (about 140 dealers) has no distributor within reach. |
+| Distributors | One is loading stock (68 stock days), one covers only 42% of its territory, one fills 79% of orders, one is healthy. | One is loading stock (53 stock days), one covers only 34% of its territory, one fills 81% of orders, one is healthy. |
+| Team size | Today's 4,935 outlets need 36 order bookers with redrawn beats, against 45 today. | Today's 572 dealers need 10 sales officers with redrawn tours, against 14 today. |
+| Same team, more customers | 45 bookers can cover about 7,300 outlets (80%). | 14 sales officers can cover about 1,050 dealers (81%). |
+| New distributor | A standalone distributor in Shahdara would earn about 0% ROI, well below the 25% a distributor needs. | A distributor in Pakpattan would earn about 20% ROI, just under the 25% line. |
 
-The before/after gains depend on how untidy the synthetic "today" plan is. They show what the planner measures, not a
-result to quote. See `docs/assumptions.md`.
+These are the problems planted in the synthetic data, so finding them shows the checks work. The before/after gains
+depend on how untidy the synthetic "today" plan is. They show what the planner measures, not a result to quote.
 
 ## Run it
 
@@ -47,30 +65,30 @@ pip install -r requirements.txt
 streamlit run app/streamlit_app.py
 ```
 
-The dashboard opens on the demo city. Choose **My data** in the sidebar to upload your own.
+The dashboard opens on the beverage demo. Choose the industry at the top of the sidebar, and **My data** to upload your own.
 
 ## Use it with your own data
 
 1. **Get the template.** Sidebar: *Download input template*, or `python -m rtm template my_data.xlsx`. The *Read me*
-   sheet explains every column. Only `outlets` (code, latitude, longitude, plus class or potential) and
+   sheet explains every column. Only `outlets` (one row per shop, dealer or customer: code, latitude, longitude, plus class or potential) and
    `distributors` (code, warehouse location) are required. `monthly` sales, today's bookers and beats are optional.
-   Common header names such as *Shop ID*, *Latitude* or *DSR ID* are recognised.
+   Common header names such as *Shop ID*, *Dealer code*, *Latitude*, *DSR ID* or *SO ID* are recognised.
 2. **Upload it.** Sidebar: *My data*. One workbook or several CSV files.
 3. **Read the data check.** Every problem is listed with its row count and examples. Errors (a missing column, too
    few usable outlets) stop the analysis. Warnings say what was set aside or repaired, such as swapped
    latitude/longitude, outlets at 0,0, duplicate codes or unknown distributor codes. Notes say what the planner
-   filled in, such as classes from potential or booker counts from today's beats.
-4. **Explore.** Coverage gaps, scorecard, bookers and beats, scenarios and impact, all on your data. Adjust the
+   filled in, such as classes from potential or rep counts from today's visit plan.
+4. **Explore.** Coverage gaps, scorecard, reps and routes, scenarios and impact, all on your data. Adjust the
    assumptions in the sidebar and save them as a `.json` file to reuse.
-5. **Download the action plan.** *Action plan* tab. The workbook has these sheets:
+5. **Download the action plan.** *Action plan* tab. The workbook has these sheets (named in the industry's words):
 
 | Sheet | Contents |
 |-------|----------|
 | Summary | Today vs the chosen plan, and every decision in one line |
 | Distributor actions | Scorecard with issues, reasons and the suggested action |
-| Journey plan | Distributor, booker, day, fortnight week, stop number, outlet, location; new outlets marked |
-| Booker days | Calls, km and minutes of every beat day, flagged if over time |
-| Outlets to add | New outlets with their booker, first visit day and expected sales |
+| Journey plan | Distributor, rep, day, week of the cycle, stop number, customer, location; new customers marked |
+| Rep days (e.g. *Order booker days*) | Calls, km and minutes of every day, flagged if over time |
+| Customers to add (e.g. *Dealers to add*) | New customers with their rep, first visit day and expected sales |
 | White space | Areas that need a new distributor |
 | Scenarios | All options side by side |
 | Assumptions | Every planning number used |
@@ -82,7 +100,8 @@ The same flow runs without the dashboard:
 python -m rtm check my_data.xlsx                     # data check only
 python -m rtm plan my_data.xlsx --out plan.xlsx      # check, plan and write the action plan
 python -m rtm plan my_data.xlsx --scenario replan --assumptions rtm_assumptions.json
-python -m rtm demo-data demo_input.xlsx              # the demo city as a filled example
+python -m rtm demo-data demo_input.xlsx              # the beverage demo as a filled example
+python -m rtm plan dealers.xlsx --industry fertilizer # fertilizer defaults and words
 ```
 
 Uploaded data is processed on the machine running the planner and is not stored.
@@ -92,27 +111,27 @@ Uploaded data is processed on the machine running the planner and is not stored.
 | Tab | For | Shows |
 |-----|-----|-------|
 | Overview | Head of Sales | Headline KPIs, coverage by area, what needs a decision |
-| Coverage gaps | RSM | Map of uncovered outlets, areas ranked by sales per booker-minute, white space |
-| Distributor scorecard | RSM | Last-quarter scorecard with flags and actions, monthly trends against limits |
-| Bookers and beats | ASM / TSO | Bookers needed per distributor, one booker's day today vs redrawn on a map |
+| Coverage gaps | Regional manager | Map of uncovered customers, areas ranked by sales per rep-minute, white space |
+| Distributor scorecard | Regional manager | Last-quarter scorecard with flags and actions, monthly trends against limits |
+| Reps and routes (e.g. *Order bookers and beats*) | Area manager | Reps needed per distributor, one rep's day today vs redrawn on a map |
 | Scenarios | Head of Distribution | Today vs three options on the same measures; new-distributor viability |
-| Impact | Finance | Rupee effect measured on the city and the brief's worked example |
-| Action plan | ASM / TSO | Build and download the action plan workbook, with a preview of the journey plan |
+| Impact | Finance | Rupee effect measured on the data (plus the brief's worked example for FMCG) |
+| Action plan | Area manager | Build and download the action plan workbook, with a preview of the journey plan |
 | Data check | Everyone | The import report and the cleaned tables, downloadable as CSV |
 
-Every main assumption (strike rate, call cap, visit policy, booker pay, petrol, win share) can be changed in the
-sidebar.
+Every main assumption (strike rate, call cap, visit frequency per class, rep pay, petrol, win share) can be changed in
+the sidebar; the rest through a saved assumptions file.
 
 ## How it works
 
 | Step | Method |
 |------|--------|
-| Coverage priority | Expected sales of an uncovered outlet divided by the booker minutes it adds (service time, ride from its nearest neighbour, share of the ride out) |
+| Coverage priority | Expected sales of an uncovered customer divided by the rep minutes it adds (service time, ride from its nearest neighbour, share of the ride out) |
 | Scorecard | SQL views (DuckDB) over monthly primary, secondary and stock data; thresholds in `rtm/config.py` |
-| Beats | Balanced k-means: one patch per booker, three zones per patch, each zone worked on a paired day (Mon/Thu, Tue/Fri, Wed/Sat) |
-| Routing | OR-Tools open path from the warehouse through every shop of the day |
-| Sizing | Smallest booker count for which 95% of beat days fit the working day and the call cap |
-| Distributor ROI | Annual profit (margin + incentive + booker subsidy - costs) over stock and cash tied up |
+| Visit plan | Balanced k-means: one patch per rep, three zones per patch, each zone worked on a paired day (Mon/Thu, Tue/Fri, Wed/Sat). Customers visited fortnightly or every four weeks get a week slot, spread so every week carries the same load |
+| Routing | OR-Tools open path from the warehouse through every stop of the day |
+| Sizing | Smallest team for which 95% of days fit the working day and the call cap |
+| Distributor ROI | Annual profit (margin + incentive + rep subsidy - costs) over stock and cash tied up |
 
 Details: `docs/03-design.md`.
 
@@ -138,21 +157,21 @@ ruff check .
 pytest
 ```
 
-36 tests cover every functional requirement. They include a check that the scorecard catches each planted
-distributor problem, a deliberately messy upload that must be repaired and reported, the action plan workbook, the
+44 tests cover every functional requirement. They include checks that the scorecard catches each planted
+distributor problem in both demos, visit cycles from twice a week to every four weeks, a deliberately messy upload that must be repaired and reported, the action plan workbook, the
 command line, and a smoke test of the whole dashboard. CI runs lint and tests on Python 3.11 to 3.13.
 
 ## Limits
 
 - Synthetic data only. Potential scores and costs are assumptions a company would replace with its own sales history.
 - Distances are straight-line distances times a road factor, not a road network.
-- One city, one company per run. No live DMS or ERP connection: data comes in as a file export.
+- One region, one company per run. No live DMS or ERP connection: data comes in as a file export.
 
 ## Project layout
 
 ```
 rtm/            planning engine (config, schema, ingest, generate, coverage, scorecard, sizing, routing,
-                economics, planner, impact, export, templates, command line)
+                economics, planner, impact, export, templates, profiles, command line)
 sql/            scorecard SQL views
 app/            Streamlit dashboard
 tests/          pytest suite, one docstring per requirement verified

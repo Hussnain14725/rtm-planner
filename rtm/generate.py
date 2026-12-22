@@ -17,13 +17,14 @@ Run:  python -m rtm.generate  (writes CSVs to data/)
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
 
-from .config import DEFAULT, Assumptions
+from .config import Assumptions
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
@@ -71,39 +72,104 @@ SEASON = [0.92, 1.00, 1.12, 0.95, 1.05, 1.10, 1.08, 1.02, 0.98, 0.97, 0.95, 1.00
 MONTHS = pd.period_range("2026-01", "2026-12", freq="M")
 
 
+@dataclass(frozen=True)
+class DemoSpec:
+    """Everything that makes one demo region: places, distributors, outlet mix, season."""
+    key: str
+    region: str
+    areas: list
+    distributors: list
+    outlet_types: list
+    type_mix: dict
+    type_potential: dict
+    income_mult: dict
+    cover_prob: dict
+    season: list
+    id_prefix: str = "O"
+    hub_size: int = 250              # outlets per market cluster
+    hub_spread: float = 0.15         # market cluster size relative to the area
+    coverage_decay_per_km: float = 0.06
+    beat_noise_deg: float = 0.005
+    white_space_server: str = "D01"  # serves a few top outlets in the white space on the way
+
+
+# ---------------------------------------------------------------- fertilizer district
+# Real town names and rough centres around Sahiwal, Okara and Pakpattan; every dealer and figure is made up.
+# name, lat, lon, spread (km), dealers, irrigation tier, distributor
+FERT_AREAS = [
+    ("Sahiwal",      30.6682, 73.1114, 7.0, 170, "high", "F01"),
+    ("Harappa",      30.6280, 72.8700, 6.0, 120, "mid",  "F01"),
+    ("Okara",        30.8100, 73.4500, 7.0, 170, "high", "F02"),
+    ("Renala Khurd", 30.8790, 73.5980, 6.0, 120, "mid",  "F02"),
+    ("Depalpur",     30.6700, 73.6520, 8.0, 160, "mid",  "F03"),
+    ("Chichawatni",  30.5300, 72.6950, 7.0, 150, "mid",  "F04"),
+    ("Kamalia",      30.7270, 72.6450, 6.0, 110, "low",  "F04"),
+    ("Arifwala",     30.2900, 73.0650, 9.0, 140, "mid",  "F05"),
+    ("Pakpattan",    30.3430, 73.3870, 8.0, 160, "low",  None),
+]
+FERT_DISTRIBUTORS = [
+    ("F01", "Sahiwal Agri Traders",          30.6650, 73.1050, 3, 1.00, 0.95, 0.02, "healthy"),
+    ("F02", "Okara Kissan Distributors",     30.8050, 73.4550, 3, 0.95, 0.93, 0.28, "stock loader"),
+    ("F03", "Depalpur Agro Services",        30.6680, 73.6480, 3, 0.60, 0.94, 0.03, "under-covering"),
+    ("F04", "Chichawatni Fertilizer House",  30.5330, 72.7000, 3, 0.92, 0.79, 0.02, "poor service"),
+    ("F05", "Arifwala Seed and Fertilizer",  30.2920, 73.0680, 2, 0.90, 0.95, 0.03, "low density"),
+]
+FERT_TYPES = ["Dealer", "Sub-dealer", "Agri-input shop", "Farm service centre"]
+FERT_MIX = {
+    "low":  [0.20, 0.35, 0.42, 0.03],
+    "mid":  [0.25, 0.35, 0.36, 0.04],
+    "high": [0.32, 0.33, 0.30, 0.05],
+}
+# median weekly purchase from one company in season, Rs (assumption: about 50 / 15 / 6 / 30 bags at Rs 6,000)
+FERT_POTENTIAL = {"Dealer": 300_000, "Sub-dealer": 90_000, "Agri-input shop": 36_000, "Farm service centre": 180_000}
+FERT_INCOME = {"low": 0.8, "mid": 1.0, "high": 1.25}
+FERT_COVER = {"A": 0.90, "B": 0.70, "C": 0.40}
+# Rabi sowing peaks Oct-Dec, wheat top-dressing Jan, Kharif Apr-Jun; slack Mar and Aug-Sep
+FERT_SEASON = [1.15, 1.00, 0.70, 0.85, 1.00, 1.05, 1.00, 0.80, 0.75, 1.05, 1.35, 1.30]
+
+
+FMCG_SPEC = DemoSpec("fmcg", "Lahore-style city", AREAS, DISTRIBUTORS, OUTLET_TYPES, TYPE_MIX, TYPE_POTENTIAL,
+                     INCOME_MULT, COVER_PROB, SEASON)
+FERT_SPEC = DemoSpec("fertilizer", "Sahiwal-style district", FERT_AREAS, FERT_DISTRIBUTORS, FERT_TYPES, FERT_MIX,
+                     FERT_POTENTIAL, FERT_INCOME, FERT_COVER, FERT_SEASON, id_prefix="DL", hub_size=60,
+                     hub_spread=0.12, coverage_decay_per_km=0.012, beat_noise_deg=0.03, white_space_server="F05")
+SPECS = {"fmcg": FMCG_SPEC, "fertilizer": FERT_SPEC, "generic": FMCG_SPEC}
+
+
 def _km_to_deg(km: float, lat: float) -> tuple[float, float]:
     return km / 111.0, km / (111.0 * np.cos(np.radians(lat)))
 
 
-def make_outlets(rng: np.random.Generator) -> pd.DataFrame:
+def make_outlets(rng: np.random.Generator, spec: DemoSpec = FMCG_SPEC) -> pd.DataFrame:
     rows = []
-    for area, lat, lon, spread, n, tier, dist in AREAS:
+    for area, lat, lon, spread, n, tier, dist in spec.areas:
         dlat, dlon = _km_to_deg(spread, lat)
         # a few dense bazaars inside each area plus scattered shops
-        n_bazaar = max(2, n // 250)
+        n_bazaar = max(2, n // spec.hub_size)
         hubs = np.column_stack([rng.normal(lat, dlat * 0.7, n_bazaar), rng.normal(lon, dlon * 0.7, n_bazaar)])
         in_bazaar = rng.random(n) < 0.45
         hub_idx = rng.integers(0, n_bazaar, n)
-        olat = np.where(in_bazaar, rng.normal(hubs[hub_idx, 0], dlat * 0.15), rng.normal(lat, dlat, n))
-        olon = np.where(in_bazaar, rng.normal(hubs[hub_idx, 1], dlon * 0.15), rng.normal(lon, dlon, n))
-        types = rng.choice(OUTLET_TYPES, size=n, p=TYPE_MIX[tier])
-        median = np.array([TYPE_POTENTIAL[t] for t in types]) * INCOME_MULT[tier]
+        olat = np.where(in_bazaar, rng.normal(hubs[hub_idx, 0], dlat * spec.hub_spread), rng.normal(lat, dlat, n))
+        olon = np.where(in_bazaar, rng.normal(hubs[hub_idx, 1], dlon * spec.hub_spread), rng.normal(lon, dlon, n))
+        types = rng.choice(spec.outlet_types, size=n, p=spec.type_mix[tier])
+        median = np.array([spec.type_potential[t] for t in types]) * spec.income_mult[tier]
         potential = median * rng.lognormal(0.0, 0.55, n)
         potential = np.where(in_bazaar, potential * 1.25, potential)
         for i in range(n):
             rows.append((area, tier, dist, olat[i], olon[i], types[i], round(potential[i], -1)))
     df = pd.DataFrame(rows, columns=["area", "income_tier", "territory_distributor", "lat", "lon",
                                      "outlet_type", "weekly_potential_rs"])
-    df.insert(0, "outlet_id", [f"O{i:05d}" for i in range(1, len(df) + 1)])
+    df.insert(0, "outlet_id", [f"{spec.id_prefix}{i:05d}" for i in range(1, len(df) + 1)])
     q85, q50 = df.weekly_potential_rs.quantile([0.85, 0.50])
     df["outlet_class"] = np.where(df.weekly_potential_rs >= q85, "A",
                                   np.where(df.weekly_potential_rs >= q50, "B", "C"))
     return df
 
 
-def assign_current_coverage(outlets: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
+def assign_current_coverage(outlets: pd.DataFrame, rng: np.random.Generator,
+                            spec: DemoSpec = FMCG_SPEC) -> pd.DataFrame:
     df = outlets.copy()
-    dist = pd.DataFrame(DISTRIBUTORS, columns=["distributor_id", "name", "wh_lat", "wh_lon", "bookers",
+    dist = pd.DataFrame(spec.distributors, columns=["distributor_id", "name", "wh_lat", "wh_lon", "bookers",
                                                "coverage_factor", "fill_rate", "loading", "profile"])
     dmap = dist.set_index("distributor_id")
     covered = np.zeros(len(df), dtype=bool)
@@ -111,14 +177,14 @@ def assign_current_coverage(outlets: pd.DataFrame, rng: np.random.Generator) -> 
     for i, r in enumerate(df.itertuples()):
         d = r.territory_distributor
         if d is None or (isinstance(d, float) and np.isnan(d)):
-            # D01 serves a few Shahdara shops near the river bridge on the way
+            # a neighbour serves a few top outlets in the white space on the way
             if r.outlet_class == "A" and rng.random() < 0.12:
-                covered[i], serving[i] = True, "D01"
+                covered[i], serving[i] = True, spec.white_space_server
             continue
-        p = COVER_PROB[r.outlet_class] * dmap.loc[d, "coverage_factor"]
+        p = spec.cover_prob[r.outlet_class] * dmap.loc[d, "coverage_factor"]
         # coverage thins out with distance from the warehouse
         km = np.hypot((r.lat - dmap.loc[d, "wh_lat"]) * 111, (r.lon - dmap.loc[d, "wh_lon"]) * 95)
-        p *= np.clip(1.15 - 0.06 * km, 0.35, 1.0)
+        p *= np.clip(1.15 - spec.coverage_decay_per_km * km, 0.35, 1.0)
         if rng.random() < p:
             covered[i], serving[i] = True, d
     df["covered"] = covered
@@ -126,12 +192,13 @@ def assign_current_coverage(outlets: pd.DataFrame, rng: np.random.Generator) -> 
     return df
 
 
-def assign_current_beats(outlets: pd.DataFrame, rng: np.random.Generator, a: Assumptions) -> pd.DataFrame:
+def assign_current_beats(outlets: pd.DataFrame, rng: np.random.Generator, a: Assumptions,
+                         spec: DemoSpec = FMCG_SPEC) -> pd.DataFrame:
     """Beats 'drawn from experience': roughly geographic, but overlapping and unbalanced."""
     df = outlets.copy()
     df["booker_id"] = None
     df["beat_day"] = np.nan
-    bookers = {d[0]: d[4] for d in DISTRIBUTORS}
+    bookers = {d[0]: d[4] for d in spec.distributors}
     days = a.force.working_days_per_week
     for d, n_bookers in bookers.items():
         idx = df.index[df.distributor_id == d]
@@ -139,7 +206,7 @@ def assign_current_beats(outlets: pd.DataFrame, rng: np.random.Generator, a: Ass
             continue
         n_beats = n_bookers * days
         # noisy coordinates make beats overlap like hand-drawn ones do
-        noise = rng.normal(0, 0.005, (len(idx), 2))
+        noise = rng.normal(0, spec.beat_noise_deg, (len(idx), 2))
         X = df.loc[idx, ["lat", "lon"]].to_numpy() + noise
         km = KMeans(n_clusters=min(n_beats, len(idx)), n_init=3, random_state=int(rng.integers(1e6)))
         beat = km.fit_predict(X)
@@ -154,10 +221,12 @@ def assign_current_beats(outlets: pd.DataFrame, rng: np.random.Generator, a: Ass
     return df
 
 
-def make_monthly(outlets: pd.DataFrame, rng: np.random.Generator, a: Assumptions) -> pd.DataFrame:
+def make_monthly(outlets: pd.DataFrame, rng: np.random.Generator, a: Assumptions,
+                 spec: DemoSpec = FMCG_SPEC) -> pd.DataFrame:
     rows = []
     e, f = a.econ, a.force
-    for d_id, _name, _lat, _lon, n_bookers, _cf, fill, loading, profile in DISTRIBUTORS:
+    SEASON = spec.season  # noqa: N806
+    for d_id, _name, _lat, _lon, n_bookers, _cf, fill, loading, profile in spec.distributors:
         cov = outlets[outlets.distributor_id == d_id]
         weekly_value = (cov.weekly_potential_rs * f.strike_rate).sum()
         stock = weekly_value * 4.33 / e.case_price_rs * 0.5  # opening stock, about two weeks
@@ -190,16 +259,21 @@ def make_monthly(outlets: pd.DataFrame, rng: np.random.Generator, a: Assumptions
     return pd.DataFrame(rows)
 
 
-def generate(seed: int = 7, a: Assumptions = DEFAULT) -> dict[str, pd.DataFrame]:
+def generate(seed: int = 7, a: Assumptions | None = None, industry: str = "fmcg") -> dict[str, pd.DataFrame]:
+    """Synthetic demo region for an industry ('fmcg', 'fertilizer'; 'generic' reuses the FMCG city)."""
+    from .profiles import get as get_profile
+    spec = SPECS[get_profile(industry).key]
+    a = a or get_profile(industry).assumptions
     rng = np.random.default_rng(seed)
-    outlets = make_outlets(rng)
-    outlets = assign_current_coverage(outlets, rng)
-    outlets = assign_current_beats(outlets, rng, a)
-    areas = pd.DataFrame(AREAS, columns=["area", "lat", "lon", "spread_km", "outlets", "income_tier", "distributor_id"])
-    distributors = pd.DataFrame(DISTRIBUTORS, columns=["distributor_id", "name", "wh_lat", "wh_lon", "bookers",
-                                                       "coverage_factor", "fill_rate", "loading", "profile"])
+    outlets = make_outlets(rng, spec)
+    outlets = assign_current_coverage(outlets, rng, spec)
+    outlets = assign_current_beats(outlets, rng, a, spec)
+    areas = pd.DataFrame(spec.areas, columns=["area", "lat", "lon", "spread_km", "outlets", "income_tier",
+                                              "distributor_id"])
+    distributors = pd.DataFrame(spec.distributors, columns=["distributor_id", "name", "wh_lat", "wh_lon", "bookers",
+                                                            "coverage_factor", "fill_rate", "loading", "profile"])
     distributors = distributors[["distributor_id", "name", "wh_lat", "wh_lon", "bookers", "profile"]]
-    monthly = make_monthly(outlets, rng, a)
+    monthly = make_monthly(outlets, rng, a, spec)
     return {"areas": areas, "distributors": distributors, "outlets": outlets, "monthly": monthly}
 
 
@@ -243,7 +317,9 @@ def to_input_tables(data: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     return {"outlets": outlets, "distributors": distributors, "monthly": monthly}
 
 
-def demo(seed: int = 7):
-    """Synthetic city passed through the same import checks as a company's own data."""
+def demo(seed: int = 7, industry: str = "fmcg"):
+    """Synthetic demo passed through the same import checks as a company's own data."""
     from .ingest import prepare
-    return prepare(to_input_tables(generate(seed)))
+    from .profiles import get as get_profile
+    a = get_profile(industry).assumptions
+    return prepare(to_input_tables(generate(seed, a, industry)), a)

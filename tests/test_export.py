@@ -13,7 +13,7 @@ def test_workbook_sheets_and_journey_plan(baseline, replan, more):
     """FR-19: the workbook has every sheet, and the journey plan covers every outlet at the right frequency."""
     wb = action_plan_workbook(baseline, more, [baseline.current, replan, more])
     sheets = pd.read_excel(io.BytesIO(wb), sheet_name=None)
-    assert {"Summary", "Distributor actions", "Journey plan", "Booker days", "Outlets to add", "White space",
+    assert {"Summary", "Distributor actions", "Journey plan", "Order booker days", "Outlets to add", "White space",
             "Scenarios", "Assumptions"} <= set(sheets)
     jp = journey_plan(more, baseline)
     planned = pd.concat([p.outlets for p in more.plans.values()])

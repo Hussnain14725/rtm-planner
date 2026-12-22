@@ -2,7 +2,8 @@
 
 Workload model
 --------------
-Each outlet needs visits_per_week[class] calls. A call costs its service time
+Each outlet needs visits_per_week[class] calls: 2 (twice a week), 1 (weekly),
+0.5 (fortnightly) or 0.25 (every four weeks). A call costs its service time
 plus the ride from the previous shop. A booker's day is day_minutes, of which
 fixed_minutes go on the morning briefing at the distributor and the ride out.
 
@@ -12,9 +13,10 @@ Beat design
    (balanced k-means on weekly workload).
 2. Split each patch into three balanced zones. Zone z is worked on day z and
    day z+3 (Mon/Thu, Tue/Fri, Wed/Sat):
-     - class A outlets are visited on both days (twice a week),
-     - class B and C outlets are split into two halves, one per day,
-     - class C outlets are visited every other week (fortnight week 1 or 2).
+     - outlets visited twice a week are on both days,
+     - the others are split into two halves, one per day,
+     - outlets visited less than weekly get a cycle week (1-2 or 1-4) so each
+       week of the cycle carries a similar load.
 3. Route every beat (OR-Tools) from the warehouse and measure the real day.
 
 Sizing loop: start from a workload estimate, add bookers until 95% of beat
@@ -84,7 +86,7 @@ def weekly_service_minutes(cls: pd.Series, a: Assumptions) -> np.ndarray:
 
 def build_beats(outlets: pd.DataFrame, n_bookers: int, distributor_id: str,
                 a: Assumptions = DEFAULT, seed: int = 0) -> pd.DataFrame:
-    """Return outlets with booker_id, beat_day (1-6) and fortnight_week (1/2, C only)."""
+    """Return outlets with booker_id, beat_day (1-6) and cycle_week (0 = every week)."""
     df = outlets.copy()
     lat0, lon0 = df.lat.mean(), df.lon.mean()
     x, y = to_local_km(df.lat, df.lon, lat0, lon0)
@@ -102,9 +104,9 @@ def build_beats(outlets: pd.DataFrame, n_bookers: int, distributor_id: str,
         zone = balanced_kmeans(X[mb], w[mb], 3, seed=seed + b)
         for z in range(3):
             mz = mb[zone == z]
-            is_a = df.outlet_class.to_numpy()[mz] == "A"
-            days[mz[is_a]] = z + 1                      # home day; also visited on PAIR day
-            rest = mz[~is_a]
+            twice = visits[mz] >= 2
+            days[mz[twice]] = z + 1                     # home day; also visited on the PAIR day
+            rest = mz[~twice]
             if len(rest) >= 2:
                 half = balanced_kmeans(X[rest], w[rest], 2, tol=1.08, seed=seed + 7 * b + z)
             else:
@@ -112,41 +114,54 @@ def build_beats(outlets: pd.DataFrame, n_bookers: int, distributor_id: str,
             days[rest] = np.where(half == 0, z + 1, z + 4)
     df["booker_id"] = [f"{distributor_id}-N{b + 1:02d}" for b in booker]
     df["beat_day"] = days
-    df["fortnight_week"] = assign_fortnight(df, X)
+    df["cycle_week"] = assign_cycle_week(df, a, X)
     return df
 
 
-def assign_fortnight(df: pd.DataFrame, X: np.ndarray | None = None) -> np.ndarray:
-    """C outlets alternate weeks, spread around each beat so both weeks look alike."""
+def cycle_weeks(a: Assumptions) -> int:
+    """Length of the visit cycle in weeks: 1, 2 or 4."""
+    slots = [int(round(1 / v)) for v in a.visit.visits_per_week.values() if 0 < v < 1]
+    return max(slots, default=1)
+
+
+def assign_cycle_week(df: pd.DataFrame, a: Assumptions = DEFAULT, X: np.ndarray | None = None) -> np.ndarray:
+    """Outlets visited less than weekly get a week slot, spread around each beat so every week looks alike."""
     if X is None:
         x, y = to_local_km(df.lat, df.lon, df.lat.mean(), df.lon.mean())
         X = np.column_stack([x, y])
+    visits = np.array([a.visit.visits_per_week[c] for c in df.outlet_class])
     week = np.zeros(len(df), dtype=int)
     keys = df.booker_id.astype(str) + "|" + df.beat_day.astype(str)
+    start: dict[int, int] = {}          # carry the remainder on, so leftovers do not all land in week 1
     for _, idx in pd.Series(np.arange(len(df))).groupby(keys.to_numpy()):
         idx = idx.to_numpy()
-        c = idx[df.outlet_class.to_numpy()[idx] == "C"]
-        if len(c) == 0:
-            continue
-        cx, cy = X[c].mean(axis=0)
-        ang = np.arctan2(X[c, 1] - cy, X[c, 0] - cx)
-        week[c[np.argsort(ang)]] = np.arange(len(c)) % 2 + 1
+        for v in sorted({float(x) for x in visits[idx] if 0 < x < 1}):
+            k = int(round(1 / v))
+            c = idx[visits[idx] == v]
+            cx, cy = X[c].mean(axis=0)
+            ang = np.arctan2(X[c, 1] - cy, X[c, 0] - cx)
+            s0 = start.get(k, 0)
+            week[c[np.argsort(ang)]] = (np.arange(len(c)) + s0) % k + 1
+            start[k] = (s0 + len(c)) % k
     return week
 
 
-def expand_visits(plan: pd.DataFrame) -> pd.DataFrame:
-    """One row per (outlet, day, week) visit."""
+def expand_visits(plan: pd.DataFrame, a: Assumptions = DEFAULT) -> pd.DataFrame:
+    """One row per (outlet, day, week) visit over one full visit cycle."""
     base = plan[["outlet_id", "distributor_id", "booker_id", "beat_day", "outlet_class",
-                 "lat", "lon", "fortnight_week"]]
+                 "lat", "lon", "cycle_week"]].copy()
+    v = base.outlet_class.map(a.visit.visits_per_week).astype(float)
+    k = np.where(v < 1, np.round(1 / v.clip(lower=1e-9)), 1).astype(int)
     rows = []
-    for week in (1, 2):
-        v = base[(base.outlet_class != "C") | (base.fortnight_week == week)].copy()
-        v["week"] = week
-        rows.append(v)
-        a2 = base[base.outlet_class == "A"].copy()
-        a2["beat_day"] = a2.beat_day.map(PAIR)
-        a2["week"] = week
-        rows.append(a2)
+    for week in range(1, cycle_weeks(a) + 1):
+        due = (v >= 1) | ((week - 1) % k == base.cycle_week.to_numpy() - 1)
+        w = base[due].copy()
+        w["week"] = week
+        rows.append(w)
+        twice = base[v >= 2].copy()
+        twice["beat_day"] = twice.beat_day.map(PAIR)
+        twice["week"] = week
+        rows.append(twice)
     return pd.concat(rows, ignore_index=True)
 
 
@@ -160,7 +175,7 @@ def evaluate_plan(plan: pd.DataFrame, depots: dict, a: Assumptions = DEFAULT,
                   time_limit_ms: int = 0, keep_routes: bool = False) -> PlanResult:
     """Route every beat of a plan and measure its day."""
     f, s = a.force, a.visit.service_min
-    visits = expand_visits(plan)
+    visits = expand_visits(plan, a)
     rows, routes = [], {}
     for (dist, booker, day, week), v in visits.groupby(["distributor_id", "booker_id", "beat_day", "week"]):
         order, km = route_beat(depots[dist], v.lat.to_numpy(), v.lon.to_numpy(), f.road_factor, time_limit_ms)
@@ -222,7 +237,7 @@ def size_distributor(outlets: pd.DataFrame, distributor_id: str, depot: tuple[fl
 
 
 def plan_kpis(beats: pd.DataFrame, a: Assumptions = DEFAULT) -> dict:
-    """Headline numbers for a set of beats (two-week cycle averaged to a week)."""
+    """Headline numbers for a set of beats (the visit cycle averaged to a week)."""
     f = a.force
     if beats.empty:
         return {}

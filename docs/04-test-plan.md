@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | RTM-STP |
-| Version | 1.1, 22 December 2026 |
+| Version | 1.2, 23 December 2026 |
 | Structure | Content of ISO/IEC/IEEE 29119-3 test plan and test completion report, combined and trimmed |
 
 ## 1. Scope
@@ -44,7 +44,7 @@ Python 3.11 to 3.13 on Ubuntu (CI) and a 4-core Linux container (development). C
 | FR-04 | `test_scorecard.py::test_kpis_present` |
 | FR-05 | `test_scorecard.py::test_planted_profiles_are_caught`, `::test_every_flag_has_a_reason_and_action` |
 | FR-06 | `test_sizing.py::test_sizing_finds_smallest_feasible` |
-| FR-07 | `test_sizing.py::test_visit_frequencies`, `::test_balanced_kmeans_balances_weight`, `test_routing.py::*` |
+| FR-07 | `test_sizing.py::test_visit_frequencies`, `test_industries.py::test_fertilizer_plan_and_workbook`, `::test_balanced_kmeans_balances_weight`, `test_routing.py::*` |
 | FR-08 | `test_sizing.py::test_current_plan_measured` |
 | FR-09 | `test_scenarios.py::test_replan_keeps_outlets_and_needs_no_more_bookers` |
 | FR-10 | `test_scenarios.py::test_same_team_covers_more` |
@@ -58,7 +58,10 @@ Python 3.11 to 3.13 on Ubuntu (CI) and a 4-core Linux container (development). C
 | FR-18 | `test_ingest.py::test_messy_data_still_plans` |
 | FR-19 | `test_export.py::test_workbook_sheets_and_journey_plan` |
 | FR-20 | `test_export.py::test_assumptions_round_trip` |
-| FR-21 | `test_export.py::test_cli_end_to_end` |
+| FR-21 | `test_export.py::test_cli_end_to_end`, `test_industries.py::test_cli_industry` |
+| FR-22 | `test_industries.py::test_profiles_are_complete`, `::test_fertilizer_plan_and_workbook`, `::test_cli_industry`, `test_app.py::test_app_fertilizer_profile` |
+| FR-23 | `test_sizing.py::test_monthly_visit_cycle`, `::test_visit_policy_rejects_unsupported_frequency`, `test_industries.py::test_fertilizer_plan_and_workbook` |
+| FR-24 | `test_industries.py::test_fertilizer_scorecard_catches_planted_problems`, `::test_fertilizer_white_space` |
 | NFR-01 | `test_scenarios.py::test_scenario_speed`, `test_app.py::test_app_runs_without_errors` (under 120 s) |
 | NFR-02 | `test_generate.py::test_same_seed_same_data` |
 | NFR-03 | Review: `rtm/config.py` against `docs/assumptions.md`; synthetic-data notice on every page |
@@ -67,11 +70,11 @@ Python 3.11 to 3.13 on Ubuntu (CI) and a 4-core Linux container (development). C
 | NFR-06 | Review: screenshots of each tab |
 | NFR-07 | `test_generate.py::test_no_real_company_names` |
 
-## 5. Results for release 0.2.0 (22 December 2026)
+## 5. Results for release 0.3.0 (23 December 2026)
 
 | Item | Result |
 |------|--------|
 | Lint | Pass, 0 findings |
-| Automated tests | 36 passed, 0 failed (about 60 s on 4 cores) |
-| Dashboard review | All eight tabs render with the demo city and with an uploaded messy workbook (swapped and missing coordinates, duplicates, unknown codes, no monthly sales, one distributor without beats); action plan downloaded from the browser |
+| Automated tests | 44 passed, 0 failed (about 65 s on 4 cores) |
+| Dashboard review | All eight tabs render for both industry profiles (words, visit note and cycle week picker checked on the fertilizer demo), with the demo city and with an uploaded messy workbook (swapped and missing coordinates, duplicates, unknown codes, no monthly sales, one distributor without beats); action plan downloaded from the browser |
 | Known limitations | Routing quality in fast mode is within 5% of optimal on small beats (guided local search reaches optimal); distances are not road distances |

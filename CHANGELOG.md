@@ -2,6 +2,30 @@
 
 All notable changes are recorded here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [0.3.0] - 2026-12-23
+
+One planner for any company with a field sales team and distributors: beverages and FMCG, fertilizer and agri inputs,
+and other dealer networks.
+
+### Added
+- Industry profiles (`rtm/profiles.py`): Beverages and FMCG, Fertilizer and agri inputs, Other distributor or dealer
+  network. Each sets the words (outlet/dealer/customer, order booker/sales officer/sales rep, case/bag/unit), visit,
+  travel and cost defaults, and the demo (FR-22).
+- Visit frequencies per class of twice a week, weekly, fortnightly or every four weeks; plans of 1, 2 or 4 weeks with
+  less-than-weekly visits spread evenly over the weeks (FR-23).
+- Synthetic fertilizer district (Sahiwal, Okara, Pakpattan-style towns, 1,300 dealers, 5 fictional distributors) with
+  planted problems and an uncovered area (FR-24).
+- Dashboard industry picker, visit frequency per class, week-of-cycle picker on the route map.
+- `--industry` on `python -m rtm demo-data | check | plan`.
+- Input header aliases for dealer and sales-officer exports (`dealer_code`, `so_id`, `sales_officer`, `*_bags`, `depot`).
+- Assumptions register section for the fertilizer and generic profiles, with price sources.
+
+### Changed
+- Screen text, action plan sheet names and summary use the chosen industry's words (e.g. *Sales officer days*,
+  *Dealers to add*). Scenario names are neutral: *Redraw plan*, *Same team, more customers*.
+- `fortnight_week` replaced by `cycle_week`. Outlet sanity distance and class-to-potential defaults moved into the
+  assumptions.
+
 ## [0.2.0] - 2026-12-22
 
 End to end: a company's own data in, an action plan out.

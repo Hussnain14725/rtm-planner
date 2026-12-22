@@ -26,6 +26,7 @@ from openpyxl.utils import get_column_letter
 from .config import Assumptions
 from .coverage import white_space_summary
 from .planner import Baseline, ScenarioResult, compare, depots_of
+from .profiles import FMCG, Terms, cycle_text
 from .sizing import evaluate_plan
 
 DAYS = {1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat"}
@@ -35,7 +36,7 @@ BOLD = Font(bold=True)
 
 # ------------------------------------------------------------------ tables
 def journey_plan(plan: ScenarioResult, b: Baseline, routing_ms: int = 0) -> pd.DataFrame:
-    """Stop-by-stop PJP for every booker, day and fortnight week of a scenario."""
+    """Stop-by-stop PJP for every booker, day and cycle week of a scenario."""
     depots = depots_of(b.data["distributors"])
     rows = []
     for did, p in plan.plans.items():
@@ -90,25 +91,27 @@ def distributor_actions(b: Baseline) -> pd.DataFrame:
     return sc[[c for c in cols if c in sc.columns]]
 
 
-def summary_lines(b: Baseline, plan: ScenarioResult, results: list[ScenarioResult]) -> list[tuple[str, str]]:
+def summary_lines(b: Baseline, plan: ScenarioResult, results: list[ScenarioResult],
+                  terms: Terms = FMCG.terms) -> list[tuple[str, str]]:
+    T = terms
     t, p = b.current.summary, plan.summary
     lines = [
         ("Plan chosen", f"{plan.name}: {plan.description}"),
-        ("Outlets covered", f"{t['active_outlets']:,} today -> {p['active_outlets']:,} "
+        (f"{T.cap('outlets')} covered", f"{t['active_outlets']:,} today -> {p['active_outlets']:,} "
                             f"(numeric distribution {t['numeric_distribution']:.0%} -> {p['numeric_distribution']:.0%})"),
-        ("Order bookers", f"{t['bookers']} today -> {p['bookers']}"),
+        (T.cap("reps"), f"{t['bookers']} today -> {p['bookers']}"),
         ("km per productive call", f"{t['km_per_productive_call']:.2f} -> {p['km_per_productive_call']:.2f}"),
-        ("Calls per booker per day", f"{t['calls_per_day']:.1f} -> {p['calls_per_day']:.1f}"),
-        ("Beat days over time", f"{t['share_days_over_time']:.0%} -> {p['share_days_over_time']:.0%}"),
+        (f"Calls per {T.rep} per day", f"{t['calls_per_day']:.1f} -> {p['calls_per_day']:.1f}"),
+        (f"{T.cap('beat')} days over time", f"{t['share_days_over_time']:.0%} -> {p['share_days_over_time']:.0%}"),
         ("Expected secondary sales a month", f"Rs {t['sales_rs_pm'] / 1e6:,.1f}M -> Rs {p['sales_rs_pm'] / 1e6:,.1f}M"),
-        ("Booker pay + fuel a month", f"Rs {t['booker_cost_rs_pm'] / 1e6:,.2f}M -> Rs {p['booker_cost_rs_pm'] / 1e6:,.2f}M"),
+        (f"{T.cap('rep')} pay + fuel a month", f"Rs {t['booker_cost_rs_pm'] / 1e6:,.2f}M -> Rs {p['booker_cost_rs_pm'] / 1e6:,.2f}M"),
     ]
     flagged = b.scorecard[b.scorecard["issues"] != ""]
     for r in flagged.itertuples():
         lines.append((f"Distributor {r.distributor_id} {r.name}", f"{r.action} ({r.reasons})"))
     ws = white_space_summary(b.cells)
     for r in ws.itertuples():
-        lines.append((f"White space: {r.area}", f"{r.uncovered:,} uncovered outlets beyond reach of every warehouse; "
+        lines.append((f"White space: {r.area}", f"{r.uncovered:,} uncovered {T.outlets} beyond reach of every warehouse; "
                                                 f"about Rs {r.expected_sales_rs_wk * 52 / 12 / 1e6:,.1f}M a month winnable"))
     if b.current.summary.get("rebuilt_today"):
         lines.append(("Note", "No current beats for " + ", ".join(b.current.summary["rebuilt_today"]) +
@@ -153,7 +156,8 @@ def _write(ws, df: pd.DataFrame, title: str | None = None, pct_cols=(), money_co
 
 
 def action_plan_workbook(b: Baseline, plan: ScenarioResult, results: list[ScenarioResult],
-                         report=None, routing_ms: int = 0) -> bytes:
+                         report=None, routing_ms: int = 0, terms: Terms = FMCG.terms) -> bytes:
+    T = terms
     wb = Workbook()
     ws = wb.active
     ws.title = "Summary"
@@ -161,7 +165,7 @@ def action_plan_workbook(b: Baseline, plan: ScenarioResult, results: list[Scenar
     ws["A1"].font = Font(bold=True, size=14)
     ws["A2"] = f"Prepared {date.today():%d %B %Y} with rtm-planner. Figures are estimates from the planning model."
     ws["A2"].font = Font(italic=True, color="666666")
-    for i, (k, v) in enumerate(summary_lines(b, plan, results), start=4):
+    for i, (k, v) in enumerate(summary_lines(b, plan, results, T), start=4):
         ws.cell(row=i, column=1, value=k).font = BOLD
         ws.cell(row=i, column=2, value=v).alignment = Alignment(wrap_text=True)
     ws.column_dimensions["A"].width = 38
@@ -172,11 +176,11 @@ def action_plan_workbook(b: Baseline, plan: ScenarioResult, results: list[Scenar
            money_cols=("cost_per_case", "sales_rs_pm"))
     jp = journey_plan(plan, b, routing_ms)
     _write(wb.create_sheet("Journey plan"), jp,
-           title="Permanent journey plan. Week 1 and 2 alternate; class C outlets appear in one of them.")
-    _write(wb.create_sheet("Booker days"), booker_days(plan, b.a))
+           title=f"{T.cap('plan_name')}. {cycle_text(b.a)}")
+    _write(wb.create_sheet(f"{T.cap('rep')} days"[:31]), booker_days(plan, b.a))
     add = outlets_to_add(plan, b)
-    _write(wb.create_sheet("Outlets to add"), add if len(add) else
-           pd.DataFrame({"note": ["This plan adds no new outlets. Choose 'Same team, more outlets' to add them."]}),
+    _write(wb.create_sheet(f"{T.cap('outlets')} to add"[:31]), add if len(add) else
+           pd.DataFrame({"note": [f"This plan adds no new {T.outlets}. Choose 'Same team, more customers' to add them."]}),
            money_cols=("expected_sales_rs_wk",))
     _write(wb.create_sheet("White space"), white_space_summary(b.cells), money_cols=("expected_sales_rs_wk",))
     cmp = compare(results).reset_index(names="measure")

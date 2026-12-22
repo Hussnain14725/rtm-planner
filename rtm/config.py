@@ -8,13 +8,22 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, replace
 
+ALLOWED_VISITS = {2.0, 1.0, 0.5, 0.25}
+
 
 @dataclass(frozen=True)
 class VisitPolicy:
     """How often each outlet class is visited and how long a call takes."""
 
     # visits per week by class. A twice a week, B weekly, C fortnightly.
+    # Allowed values: 2 (twice a week), 1 (weekly), 0.5 (fortnightly), 0.25 (every four weeks).
     visits_per_week: dict = field(default_factory=lambda: {"A": 2.0, "B": 1.0, "C": 0.5})
+
+    def __post_init__(self):
+        for cls in ("A", "B", "C"):
+            v = self.visits_per_week.get(cls)
+            if v not in ALLOWED_VISITS:
+                raise ValueError(f"visits_per_week[{cls}] must be one of {sorted(ALLOWED_VISITS)}, not {v}")
     # minutes in the shop per call (order taking, merchandising, cash)
     service_min: dict = field(default_factory=lambda: {"A": 15.0, "B": 10.0, "C": 7.0})
 
@@ -64,6 +73,10 @@ class CoverageModel:
     max_cost_per_case_vs_median: float = 1.25
     # a cell further than this from every warehouse needs a new distributor (assumption)
     new_distributor_km: float = 6.0
+    # a distributor's outlets further than this from its warehouse look like a data error
+    max_outlet_km: float = 40.0
+    # weekly potential (Rs) used when a file gives an outlet's class but not its potential (assumption)
+    class_potential_rs: dict = field(default_factory=lambda: {"A": 10_000.0, "B": 4_000.0, "C": 1_500.0})
 
 
 @dataclass(frozen=True)

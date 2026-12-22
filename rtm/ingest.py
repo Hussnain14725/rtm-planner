@@ -25,7 +25,6 @@ from .geo import haversine_km
 from .schema import DAY_NAMES, PK_LAT, PK_LON, REQUIRED_TABLES, TABLES, Column
 
 MAX_BAD_ROW_SHARE = 0.20      # more than this share of outlets unusable -> error
-FAR_WAREHOUSE_KM = 40.0       # a distributor's outlets this far from its warehouse look wrong
 
 
 # ------------------------------------------------------------------ report
@@ -177,7 +176,7 @@ def prepare(raw: dict[str, pd.DataFrame], a: Assumptions = DEFAULT) -> tuple[dic
     if outlets is None or dists is None or not r.ok:
         return None, r
     dists = _fill_bookers(dists, outlets, r, a)
-    _check_geography(outlets, dists, r)
+    _check_geography(outlets, dists, r, a)
     areas = (outlets.groupby("area")
              .agg(lat=("lat", "mean"), lon=("lon", "mean"), outlets=("outlet_id", "size"))
              .reset_index())
@@ -308,7 +307,7 @@ def _prepare_outlets(df: pd.DataFrame, dists: pd.DataFrame | None, r: Report, a:
         df["outlet_class"] = cls
     else:
         df["outlet_class"] = pd.Series(pd.NA, index=df.index, dtype="string")
-    _fill_class_and_potential(df, r)
+    _fill_class_and_potential(df, r, a)
     if df.outlet_class.isna().any():
         r.add("error", t, "outlet_class", "Every outlet needs either an outlet_class or a weekly_potential_rs.",
               df.outlet_class.isna().sum(), df.outlet_id[df.outlet_class.isna()])
@@ -334,7 +333,7 @@ def _prepare_outlets(df: pd.DataFrame, dists: pd.DataFrame | None, r: Report, a:
     return df
 
 
-def _fill_class_and_potential(df: pd.DataFrame, r: Report) -> None:
+def _fill_class_and_potential(df: pd.DataFrame, r: Report, a: Assumptions = DEFAULT) -> None:
     pot, cls = df.weekly_potential_rs, df.outlet_class
     if cls.isna().any() and pot.notna().sum() >= 20:
         q85, q50 = pot.quantile([0.85, 0.50])
@@ -346,7 +345,7 @@ def _fill_class_and_potential(df: pd.DataFrame, r: Report) -> None:
     if pot.isna().any():
         known = df.dropna(subset=["weekly_potential_rs"])
         med = known.groupby("outlet_class").weekly_potential_rs.median() if len(known) >= 20 else pd.Series(dtype=float)
-        default = {"A": 10_000.0, "B": 4_000.0, "C": 1_500.0}
+        default = a.coverage.class_potential_rs
         fill = pot.isna() & df.outlet_class.notna()
         df.loc[fill, "weekly_potential_rs"] = [med.get(c, default[c]) for c in df.loc[fill, "outlet_class"]]
         if fill.any():
@@ -502,7 +501,7 @@ def _fill_bookers(dists: pd.DataFrame, outlets: pd.DataFrame, r: Report, a: Assu
     return dists
 
 
-def _check_geography(outlets: pd.DataFrame, dists: pd.DataFrame, r: Report) -> None:
+def _check_geography(outlets: pd.DataFrame, dists: pd.DataFrame, r: Report, a: Assumptions = DEFAULT) -> None:
     wh = dists.set_index("distributor_id")
     cov = outlets[outlets.covered]
     if cov.empty:
@@ -511,8 +510,8 @@ def _check_geography(outlets: pd.DataFrame, dists: pd.DataFrame, r: Report) -> N
         return
     km = haversine_km(cov.lat.to_numpy(), cov.lon.to_numpy(),
                       wh.loc[cov.distributor_id, "wh_lat"].to_numpy(), wh.loc[cov.distributor_id, "wh_lon"].to_numpy())
-    far = km > FAR_WAREHOUSE_KM
+    far = km > a.coverage.max_outlet_km
     if far.any():
         r.add("warning", "outlets", "distance to warehouse",
-              f"Outlets more than {FAR_WAREHOUSE_KM:.0f} km from their distributor's warehouse. Check the "
+              f"Outlets more than {a.coverage.max_outlet_km:.0f} km from their distributor's warehouse. Check the "
               "coordinates or the distributor code.", far.sum(), cov.outlet_id[far])
