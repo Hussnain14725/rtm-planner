@@ -76,6 +76,15 @@ class Assumptions:
     def to_dict(self) -> dict:
         return asdict(self)
 
+    @classmethod
+    def from_dict(cls, d: dict) -> Assumptions:
+        """Rebuild from to_dict() output (e.g. a saved JSON file). Unknown keys are rejected."""
+        parts = {"visit": VisitPolicy, "force": FieldForce, "econ": DistributorEconomics, "coverage": CoverageModel}
+        unknown = set(d) - set(parts)
+        if unknown:
+            raise ValueError(f"Unknown assumption groups: {', '.join(sorted(unknown))}")
+        return cls(**{k: parts[k](**d[k]) for k in parts if k in d})
+
     def with_(self, **parts) -> Assumptions:
         """Copy with some parts replaced, e.g. a.with_(force=replace(a.force, strike_rate=0.75))."""
         return replace(self, **parts)

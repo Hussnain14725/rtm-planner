@@ -4,6 +4,7 @@ Run:  streamlit run app/streamlit_app.py
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from dataclasses import replace
@@ -19,8 +20,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from rtm import planner  # noqa: E402
 from rtm.config import DEFAULT, Assumptions, VisitPolicy  # noqa: E402
 from rtm.coverage import white_space_summary  # noqa: E402
-from rtm.generate import load  # noqa: E402
+from rtm.export import action_plan_workbook  # noqa: E402
+from rtm.export import journey_plan as export_journey_plan  # noqa: E402
+from rtm.generate import generate, to_input_tables  # noqa: E402
 from rtm.impact import BriefInputs, brief_model, measured  # noqa: E402
+from rtm.ingest import prepare, read_tables  # noqa: E402
+from rtm.templates import tables_workbook, template_workbook  # noqa: E402
 
 # ------------------------------------------------------------------ look
 BLUE, BLUE_DARK, GREY, GREY_LIGHT = "#257de0", "#0f4a96", "#8c8c8c", "#d9d9d9"
@@ -109,37 +114,82 @@ def hex_rgb(h: str, alpha: int = 255) -> list[int]:
     return [int(h[i:i + 2], 16) for i in (0, 2, 4)] + [alpha]
 
 
-# ------------------------------------------------------------------ assumptions (sidebar)
-st.sidebar.header("Assumptions")
-st.sidebar.caption("Every number is editable. Defaults and their sources are in docs/assumptions.md.")
+# ------------------------------------------------------------------ step 1: data (sidebar)
+st.sidebar.header("1. Data")
+source = st.sidebar.radio("Data source", ["Demo city (synthetic)", "My data"], label_visibility="collapsed")
+uploads = []
+if source == "My data":
+    uploads = st.sidebar.file_uploader(
+        "Upload one Excel workbook (sheets: outlets, distributors, monthly) or CSV files",
+        type=["xlsx", "csv"], accept_multiple_files=True)
+st.sidebar.download_button("Download input template (.xlsx)", template_workbook(), "rtm_input_template.xlsx",
+                           help="Empty sheets plus a 'Read me' sheet that explains every column")
+
+
+@st.cache_data(show_spinner=False)
+def demo_input_bytes() -> bytes:
+    return tables_workbook(to_input_tables(generate()))
+
+
+st.sidebar.download_button("Download demo city as input (.xlsx)", demo_input_bytes(), "rtm_demo_input.xlsx",
+                           help="A filled example in the same format")
+
+# ------------------------------------------------------------------ step 2: assumptions (sidebar)
+st.sidebar.header("2. Assumptions")
+st.sidebar.caption("Defaults and their sources are in docs/assumptions.md.")
+saved = st.sidebar.file_uploader("Load saved assumptions (.json)", type=["json"], key="assumptions_file")
+BASE = DEFAULT
+if saved is not None:
+    try:
+        BASE = Assumptions.from_dict(json.loads(saved.getvalue()))
+    except (ValueError, TypeError, KeyError) as err:
+        st.sidebar.error(f"Could not read that file: {err}")
 with st.sidebar:
-    strike = st.slider("Strike rate (productive / planned calls)", 0.50, 0.90, DEFAULT.force.strike_rate, 0.05)
-    max_calls = st.slider("Max calls per booker per day", 18, 40, DEFAULT.force.max_calls_per_day)
-    c_weekly = st.checkbox("Visit class C outlets weekly (default fortnightly)", False)
-    salary = st.number_input("Booker pay, Rs a month", 30_000, 90_000, int(DEFAULT.force.booker_salary_pm), 1_000)
-    petrol = st.number_input("Petrol, Rs a litre", 200, 450, int(DEFAULT.force.petrol_rs_per_litre), 1)
-    win = st.slider("Share of an uncovered outlet's potential we can win", 0.2, 1.0, DEFAULT.coverage.win_share, 0.05)
+    strike = st.slider("Strike rate (productive / planned calls)", 0.50, 0.90, BASE.force.strike_rate, 0.05)
+    max_calls = st.slider("Max calls per booker per day", 18, 40, BASE.force.max_calls_per_day)
+    c_weekly = st.checkbox("Visit class C outlets weekly (default fortnightly)", BASE.visit.visits_per_week["C"] >= 1)
+    salary = st.number_input("Booker pay, Rs a month", 30_000, 90_000, int(BASE.force.booker_salary_pm), 1_000)
+    petrol = st.number_input("Petrol, Rs a litre", 200, 450, int(BASE.force.petrol_rs_per_litre), 1)
+    win = st.slider("Share of an uncovered outlet's potential we can win", 0.2, 1.0, BASE.coverage.win_share, 0.05)
 
-visits = dict(DEFAULT.visit.visits_per_week)
-if c_weekly:
-    visits["C"] = 1.0
-A: Assumptions = DEFAULT.with_(
-    force=replace(DEFAULT.force, strike_rate=strike, max_calls_per_day=max_calls,
+visits = dict(BASE.visit.visits_per_week)
+visits["C"] = 1.0 if c_weekly else min(visits["C"], 0.5)
+A: Assumptions = BASE.with_(
+    force=replace(BASE.force, strike_rate=strike, max_calls_per_day=max_calls,
                   booker_salary_pm=float(salary), petrol_rs_per_litre=float(petrol)),
-    visit=VisitPolicy(visits_per_week=visits, service_min=dict(DEFAULT.visit.service_min)),
-    coverage=replace(DEFAULT.coverage, win_share=win),
+    visit=VisitPolicy(visits_per_week=visits, service_min=dict(BASE.visit.service_min)),
+    coverage=replace(BASE.coverage, win_share=win),
 )
-KEY = json.dumps(A.to_dict(), sort_keys=True)
+st.sidebar.download_button("Save these assumptions (.json)", json.dumps(A.to_dict(), indent=2),
+                           "rtm_assumptions.json", "application/json")
+
+if source == "My data":
+    files = {f.name: f.getvalue() for f in (uploads or [])}
+    DATA_KEY = "upload:" + hashlib.sha256(b"".join(k.encode() + v for k, v in sorted(files.items()))).hexdigest()
+else:
+    files = None
+    DATA_KEY = "demo"
+KEY = DATA_KEY + "|" + json.dumps(A.to_dict(), sort_keys=True)
 
 
-@st.cache_resource(show_spinner=False)
-def get_data():
-    return load()
+@st.cache_resource(show_spinner="Checking the data...")
+def get_data(key: str):
+    if files is None:
+        return prepare(to_input_tables(generate()), A)
+    if not files:
+        return None, None
+    try:
+        return prepare(read_tables(files), A)
+    except Exception as err:   # unreadable file: report it instead of crashing
+        from rtm.ingest import Report
+        r = Report()
+        r.add("error", "file", "readable", f"Could not read the upload: {err}")
+        return None, r
 
 
 @st.cache_resource(show_spinner="Measuring today's plan...")
 def get_baseline(key: str):
-    return planner.run_baseline(get_data(), A)
+    return planner.run_baseline(get_data(key)[0], A)
 
 
 @st.cache_resource(show_spinner="Redrawing beats for every distributor...")
@@ -147,7 +197,7 @@ def get_replan(key: str):
     return planner.scenario_replan(get_baseline(key))
 
 
-@st.cache_resource(show_spinner="Filling freed booker time with the best uncovered outlets (about a minute)...")
+@st.cache_resource(show_spinner="Filling freed booker time with the best uncovered outlets...")
 def get_more(key: str):
     return planner.scenario_same_bookers_more_outlets(get_baseline(key))
 
@@ -157,18 +207,66 @@ def get_new(key: str, area: str, classes: tuple, c_share: float):
     return planner.scenario_new_distributor(get_baseline(key), area=area, classes=classes, c_share=c_share)
 
 
-data = get_data()
-B = get_baseline(KEY)
-outlets, dists = data["outlets"], data["distributors"]
-today = B.current.summary
+@st.cache_resource(show_spinner="Building the action plan workbook...")
+def get_workbook(key: str, choice: str) -> bytes:
+    b = get_baseline(key)
+    results = [b.current, get_replan(key), get_more(key)]
+    chosen = results[2] if choice == "more" else results[1]
+    return action_plan_workbook(b, chosen, results, get_data(key)[1])
+
+
+def show_report(report, counts: dict | None):
+    if counts:
+        c = st.columns(5)
+        c[0].metric("Outlets", f"{counts['outlets']:,}")
+        c[1].metric("Covered today", f"{counts['covered']:,}")
+        c[2].metric("Distributors", counts["distributors"])
+        c[3].metric("Months of sales", counts["months"])
+        rebuilt = (st.session_state.get("rebuilt_today") or [])
+        c[4].metric("Today's beats given", ("Partly" if rebuilt else "Yes") if counts["has_current_beats"] else "No")
+    df = report.to_frame()
+    if df.empty:
+        st.markdown("No problems found.")
+        return
+    st.markdown(f"**{report.n('error')} errors**, {report.n('warning')} warnings, {report.n('info')} notes. "
+                "Errors stop the analysis; warnings say what was set aside or repaired.")
+    df["level"] = df.level.str.capitalize()
+    df["rows"] = df.rows.map(lambda v: f"{v:,}" if v else "")
+    st.dataframe(df, hide_index=True, width="stretch", column_config={
+        "level": "Level", "table": "Table", "check": "Check", "message": "What happened",
+        "rows": "Rows", "examples": "Examples"})
+
 
 # ------------------------------------------------------------------ header
 st.title("Route-to-market planner")
-st.markdown('<div class="note">Synthetic Lahore-style city: real area names, made-up outlets, distributors and sales. '
-            'Outputs show the method, not a real market answer.</div>', unsafe_allow_html=True)
+data, REPORT = get_data(KEY)
+if source == "My data" and REPORT is None:
+    st.markdown("**Start here.** Download the input template from the sidebar, fill the *outlets* and "
+                "*distributors* sheets (and *monthly* if you have it), then upload the file. "
+                "The planner checks it, runs the analysis and gives you an action plan to download.")
+    st.stop()
+if data is None:
+    st.subheader("Data check")
+    show_report(REPORT, None)
+    st.stop()
+
+B = get_baseline(KEY)
+outlets, dists = data["outlets"], data["distributors"]
+today = B.current.summary
+st.session_state["rebuilt_today"] = today.get("rebuilt_today")
+VIEW = fit_view(outlets.lat, outlets.lon)
+if source == "My data":
+    st.markdown('<div class="note">Your data. Planning figures are estimates built on the assumptions in the '
+                'sidebar.</div>', unsafe_allow_html=True)
+else:
+    st.markdown('<div class="note">Synthetic Lahore-style city: real area names, made-up outlets, distributors and '
+                'sales. Outputs show the method, not a real market answer.</div>', unsafe_allow_html=True)
+if today.get("rebuilt_today"):
+    st.markdown('<div class="note">No current beats for ' + ", ".join(today["rebuilt_today"]) + ": 'Today' uses the "
+                "planner's beats with each distributor's current team.</div>", unsafe_allow_html=True)
 
 tabs = st.tabs(["Overview", "Coverage gaps", "Distributor scorecard", "Bookers and beats",
-                "Scenarios", "Impact", "Data"])
+                "Scenarios", "Impact", "Action plan", "Data check"])
 
 # ------------------------------------------------------------------ overview
 with tabs[0]:
@@ -229,7 +327,7 @@ with tabs[1]:
                   stroked=True, pickable=True),
         pdk.Layer("ScatterplotLayer", dists, get_position=["wh_lon", "wh_lat"], get_radius=180,
                   get_fill_color=hex_rgb(TEXT), pickable=True),
-    ], tooltip={"text": "{label}{name}"}, height=560)
+    ], **VIEW, tooltip={"text": "{label}{name}"}, height=560)
 
     st.subheader("Areas ranked by sales per minute of booker time")
     ar = area_ranking(B.cells)
@@ -275,27 +373,32 @@ with tabs[2]:
                 '21 days, numeric distribution below 60%, cost per case 25% above the median, ROI below 25%. '
                 'Change them in rtm/config.py.</div>', unsafe_allow_html=True)
 
-    st.subheader("Trend for one distributor")
-    did = st.selectbox("Distributor", sc.distributor_id, format_func=lambda d: f"{d} {sc.set_index('distributor_id').name[d]}")
-    mk = B.monthly_kpi[B.monthly_kpi.distributor_id == did]
-    g = st.columns(3)
-    for col, metric, title, fmt, limit in [
-        (g[0], "fill_rate", "Fill rate", ".0%", A.coverage.min_fill_rate),
-        (g[1], "stock_days", "Stock days", ".0f", A.coverage.max_stock_days),
-        (g[2], "primary_secondary_gap", "Primary over secondary", ".0%", A.coverage.max_primary_secondary_gap),
-    ]:
-        fig = go.Figure(go.Scatter(x=mk.month, y=mk[metric], mode="lines+markers", line=dict(color=BLUE, width=2),
-                                   marker=dict(size=8), hovertemplate=f"%{{x}}: %{{y:{fmt}}}<extra></extra>"))
-        fig.add_hline(y=limit, line=dict(color=CRITICAL, width=1, dash="dot"),
-                      annotation_text="limit", annotation_font_color=TEXT_2)
-        fig.update_yaxes(tickformat=fmt)
-        col.plotly_chart(plot_layout(fig, 260, title), width="stretch")
+    if B.monthly_kpi.empty:
+        st.markdown("No monthly sales were loaded, so fill rate, stock and ROI are blank. Add a *monthly* sheet to "
+                    "see them.")
+    else:
+        st.subheader("Trend for one distributor")
+        did = st.selectbox("Distributor", sc.distributor_id, format_func=lambda d: f"{d} {sc.set_index('distributor_id').name[d]}")
+        mk = B.monthly_kpi[B.monthly_kpi.distributor_id == did]
+        g = st.columns(3)
+        for col, metric, title, fmt, limit in [
+            (g[0], "fill_rate", "Fill rate", ".0%", A.coverage.min_fill_rate),
+            (g[1], "stock_days", "Stock days", ".0f", A.coverage.max_stock_days),
+            (g[2], "primary_secondary_gap", "Primary over secondary", ".0%", A.coverage.max_primary_secondary_gap),
+        ]:
+            fig = go.Figure(go.Scatter(x=mk.month, y=mk[metric], mode="lines+markers", line=dict(color=BLUE, width=2),
+                                       marker=dict(size=8), hovertemplate=f"%{{x}}: %{{y:{fmt}}}<extra></extra>"))
+            fig.add_hline(y=limit, line=dict(color=CRITICAL, width=1, dash="dot"),
+                          annotation_text="limit", annotation_font_color=TEXT_2)
+            fig.update_yaxes(tickformat=fmt)
+            col.plotly_chart(plot_layout(fig, 260, title), width="stretch")
 
 # ------------------------------------------------------------------ bookers and beats
 with tabs[3]:
     R = get_replan(KEY)
     st.subheader("How many order bookers each distributor needs")
     t = planner.distributor_table(B.current).set_index("distributor_id")
+    beat_dists = list(t.index)
     n = planner.distributor_table(R).set_index("distributor_id")
     comp = pd.DataFrame({
         "Outlets": t.outlets,
@@ -311,7 +414,7 @@ with tabs[3]:
                 unsafe_allow_html=True)
 
     st.subheader("One booker's beat, today and redrawn")
-    did = st.selectbox("Distributor ", dists.distributor_id, key="beat_dist")
+    did = st.selectbox("Distributor ", beat_dists, key="beat_dist")
     day = st.radio("Day", [1, 2, 3, 4, 5, 6], horizontal=True,
                    format_func=lambda d: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d - 1])
     cols = st.columns(2)
@@ -355,8 +458,10 @@ with tabs[4]:
     st.markdown('<div class="note">Each option reruns coverage, sizing, routing and distributor economics on the '
                 'same city.</div>', unsafe_allow_html=True)
     c1, c2, c3 = st.columns(3)
-    area = c1.selectbox("New distributor area", sorted(outlets.area.unique()),
-                        index=sorted(outlets.area.unique()).index("Shahdara"))
+    areas_sorted = sorted(outlets.area.unique())
+    ws_areas = white_space_summary(B.cells).area.tolist()
+    default_area = ws_areas[0] if ws_areas else B.nd_by_area.sort_values("numeric_distribution").area.iat[0]
+    area = c1.selectbox("New distributor area", areas_sorted, index=areas_sorted.index(default_area))
     classes = tuple(c2.multiselect("Classes it covers fully", ["A", "B", "C"], ["A", "B", "C"]))
     c_share = c3.slider("Share of class C it covers (if C not selected)", 0.0, 1.0, 0.5, 0.1)
     run_more = st.checkbox("Include 'Same team, more outlets' (10 to 60 seconds the first time)", True)
@@ -444,10 +549,30 @@ with tabs[5]:
     st.markdown('<div class="note">Gains use the low end of vendor-reported results (beats 20% shorter, 8% fewer). '
                 'Estimates, not measured results.</div>', unsafe_allow_html=True)
 
-# ------------------------------------------------------------------ data
+# ------------------------------------------------------------------ action plan
 with tabs[6]:
+    st.subheader("Download the action plan")
+    st.markdown("One Excel workbook for the team: a summary of decisions, distributor actions, the journey plan "
+                "(every booker, day and stop), booker workloads, outlets to add, white space, scenarios, the "
+                "assumptions used and the data checks.")
+    choice = st.radio("Plan to export", ["more", "replan"], horizontal=True, format_func=lambda c: {
+        "more": "Same team, more outlets", "replan": "Redraw beats (same outlets, right-sized team)"}[c])
+    if st.button("Build the action plan", type="primary"):
+        st.session_state["wb_ready"] = (KEY, choice)
+    if st.session_state.get("wb_ready") == (KEY, choice):
+        wb = get_workbook(KEY, choice)
+        st.download_button("Download action plan (.xlsx)", wb, f"rtm_action_plan_{choice}.xlsx",
+                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        chosen = get_more(KEY) if choice == "more" else get_replan(KEY)
+        jp = export_journey_plan(chosen, B)
+        st.markdown(f"Preview: first stops of the journey plan ({len(jp):,} stops in a two-week cycle).")
+        st.dataframe(jp.head(30), hide_index=True, width="stretch")
+
+# ------------------------------------------------------------------ data check
+with tabs[7]:
+    st.subheader("Data check")
+    show_report(REPORT, REPORT.counts)
     st.subheader("Data used")
-    st.markdown("All data is synthetic, generated by `python -m rtm.generate` with a fixed seed.")
-    which = st.selectbox("Table", ["outlets", "distributors", "monthly", "areas"])
+    which = st.selectbox("Table", [t for t in ("outlets", "distributors", "monthly", "areas") if t in data])
     st.dataframe(data[which], width="stretch", hide_index=True)
     st.download_button("Download as CSV", data[which].to_csv(index=False), f"{which}.csv", "text/csv")

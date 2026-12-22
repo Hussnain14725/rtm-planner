@@ -31,8 +31,9 @@ def territory_table(outlets: pd.DataFrame) -> pd.DataFrame:
 
 def build_scorecard(monthly: pd.DataFrame, distributors: pd.DataFrame, outlets: pd.DataFrame,
                     fuel_rs_pm: dict | None = None, a: Assumptions = DEFAULT) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return (scorecard, monthly_kpi)."""
+    """Return (scorecard, monthly_kpi). With no monthly data the scorecard shows coverage only."""
     e, f = a.econ, a.force
+    monthly = complete_monthly(monthly, distributors, a)
     params = pd.DataFrame({
         "key": ["case_price_rs", "days_per_month", "booker_salary_pm", "van_cost_pm", "warehouse_cost_pm",
                 "overhead_share", "distributor_margin", "company_incentive", "subsidy_share", "cash_float_days"],
@@ -55,6 +56,32 @@ def build_scorecard(monthly: pd.DataFrame, distributors: pd.DataFrame, outlets: 
     mk = con.execute("SELECT * FROM monthly_kpi ORDER BY distributor_id, month").df()
     con.close()
     return add_flags(sc, a), mk
+
+
+MONTHLY_COLUMNS = ["distributor_id", "month", "bookers", "vans", "booked_cases", "delivered_cases", "primary_cases",
+                   "opening_stock_cases", "closing_stock_cases", "secondary_value_rs"]
+
+
+def complete_monthly(monthly: pd.DataFrame | None, distributors: pd.DataFrame, a: Assumptions) -> pd.DataFrame:
+    """Fill optional monthly columns (bookers, vans, value) so the SQL always sees the same shape."""
+    if monthly is None or len(monthly) == 0:
+        m = pd.DataFrame({c: pd.Series(dtype="float64") for c in MONTHLY_COLUMNS})
+        m["distributor_id"] = m.distributor_id.astype(str)
+        m["month"] = m.month.astype(str)
+        return m
+    m = monthly.copy()
+    for c in MONTHLY_COLUMNS:
+        if c not in m.columns:
+            m[c] = np.nan
+    bookers = distributors.set_index("distributor_id").bookers
+    m["bookers"] = m.bookers.fillna(m.distributor_id.map(bookers)).fillna(0)
+    m["secondary_value_rs"] = m.secondary_value_rs.fillna(m.delivered_cases * a.econ.case_price_rs)
+    vans = np.ceil(m.delivered_cases / a.force.working_days_per_month / a.econ.cases_per_van_day)
+    m["vans"] = m.vans.fillna(vans)
+    m["opening_stock_cases"] = m.opening_stock_cases.fillna(m.closing_stock_cases)
+    num = [c for c in MONTHLY_COLUMNS if c not in ("distributor_id", "month")]
+    m[num] = m[num].astype(float)
+    return m[MONTHLY_COLUMNS]
 
 
 def add_flags(sc: pd.DataFrame, a: Assumptions = DEFAULT) -> pd.DataFrame:

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | RTM-PMP |
-| Version | 1.0, 20 December 2026 |
+| Version | 1.1, 22 December 2026 |
 | Structure | Subject groups of ISO 21502:2020 (project, programme and portfolio management guidance): scope, schedule, quality, risk, change, communication |
 
 ## 1. Charter
@@ -31,8 +31,9 @@ from a fresh clone in one command; reviewers from FMCG sales can follow every fi
 | 5 | Dashboard | `app/streamlit_app.py` | Done |
 | 6 | Verification | `tests/`, `docs/04-test-plan.md`, CI | Done |
 | 7 | Release 0.1.0 | Tag, changelog | Done |
-| 8 | Reviewer feedback round | Answers to the brief's questions; assumptions replaced | Next |
-| 9 | Release 0.2.0 | Changes from feedback; optional OpenStreetMap outlet layer and PostgreSQL | Planned |
+| 8 | Release 0.2.0: end to end | Template, import checks, action plan export, CLI, saved assumptions | Done |
+| 9 | Reviewer feedback round | Answers to the brief's questions; assumptions replaced; a trial on one real territory | Next |
+| 10 | Release 0.3.0 | Changes from feedback; optional OpenStreetMap outlet layer, road distances, PostgreSQL | Planned |
 
 ## 3. Quality management
 
@@ -45,12 +46,13 @@ from a fresh clone in one command; reviewers from FMCG sales can follow every fi
 
 | ID | Risk | Likelihood | Impact | Response | Owner |
 |----|------|------------|--------|----------|-------|
-| R-01 | Synthetic data does not match how a real territory looks, so outputs mislead | Medium | High | Label all outputs as synthetic; assumptions register; reviewer round (WBS 8) | Developer |
+| R-01 | Synthetic data does not match how a real territory looks, so outputs mislead | Medium | High | Label all outputs as synthetic; assumptions register; reviewer round (WBS 9) | Developer |
 | R-02 | Before/after gains are quoted as real results | Medium | High | Warning on the Impact tab and in README; test plan states it | Developer |
 | R-03 | Planning assumptions differ by company (visit policy, booker pay, margins) | High | Medium | All in one config, editable in the sidebar | Developer |
 | R-04 | Straight-line distances understate real travel | Medium | Medium | Road factor 1.35; OSRM road network as a later option (DD-02) | Developer |
 | R-05 | Slow on reviewers' Windows laptops (no fork) | Medium | Low | Serial fallback gives the same answer; results cached after first run | Developer |
-| R-06 | Company names or data appear by mistake | Low | High | Test NFR-07; synthetic data only | Developer |
+| R-06 | Company names or data appear by mistake | Low | High | Test NFR-07; synthetic data only in the repository; uploaded data stays on the user's machine | Developer |
+| R-07 | Real exports have poor coordinates or codes, so plans look wrong | High | High | Import checks with repair and report (FR-17); Data check tab lists what to fix | Developer |
 
 ## 5. Change control
 

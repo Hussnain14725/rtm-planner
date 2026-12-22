@@ -43,10 +43,10 @@ FROM monthly m
 CROSS JOIN p
 LEFT JOIN fuel f USING (distributor_id);
 
--- the latest quarter against the one before it
+-- the latest quarter against the one before it (each distributor's own latest months)
 CREATE OR REPLACE VIEW scorecard AS
 WITH ranked AS (
-    SELECT *, dense_rank() OVER (ORDER BY month DESC) AS r FROM monthly_kpi
+    SELECT *, row_number() OVER (PARTITION BY distributor_id ORDER BY month DESC) AS r FROM monthly_kpi
 ), q AS (
     SELECT
         distributor_id,
@@ -65,9 +65,9 @@ WITH ranked AS (
 SELECT
     d.distributor_id,
     d.name,
-    t.covered::DOUBLE / t.universe                AS numeric_distribution,
+    t.covered::DOUBLE / nullif(t.universe, 0)     AS numeric_distribution,
     t.covered_a::DOUBLE / nullif(t.universe_a, 0) AS nd_class_a,
-    t.universe - t.covered                        AS uncovered_outlets,
+    coalesce(t.universe - t.covered, 0)           AS uncovered_outlets,
     l.sales_rs / 3                                AS sales_rs_pm,
     l.fill_rate,
     l.gap                                         AS primary_secondary_gap,
@@ -80,7 +80,7 @@ SELECT
     l.cost_per_case - pv.cost_per_case            AS cost_per_case_change,
     l.roi_annual - pv.roi_annual                  AS roi_change
 FROM distributors d
-JOIN territory t USING (distributor_id)
-JOIN q l  ON l.distributor_id  = d.distributor_id AND l.qtr  = 'last'
-JOIN q pv ON pv.distributor_id = d.distributor_id AND pv.qtr = 'prev'
+LEFT JOIN territory t USING (distributor_id)
+LEFT JOIN q l  ON l.distributor_id  = d.distributor_id AND l.qtr  = 'last'
+LEFT JOIN q pv ON pv.distributor_id = d.distributor_id AND pv.qtr = 'prev'
 ORDER BY d.distributor_id;

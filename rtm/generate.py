@@ -228,3 +228,22 @@ if __name__ == "__main__":
     o = d["outlets"]
     print(f"{len(o)} outlets, {o.covered.mean():.0%} covered; wrote {DATA_DIR}")
     print(o.groupby("distributor_id", dropna=False).size())
+
+
+def to_input_tables(data: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """The synthetic city in the same shape a company would upload (see rtm/schema.py)."""
+    o = data["outlets"]
+    outlets = o[["outlet_id", "lat", "lon", "area", "outlet_type", "weekly_potential_rs", "outlet_class",
+                 "distributor_id", "territory_distributor", "booker_id", "beat_day"]].copy()
+    outlets["beat_day"] = outlets.beat_day.astype("Int64")
+    distributors = data["distributors"][["distributor_id", "name", "wh_lat", "wh_lon", "bookers"]].copy()
+    monthly = data["monthly"][["distributor_id", "month", "booked_cases", "delivered_cases", "primary_cases",
+                               "opening_stock_cases", "closing_stock_cases", "secondary_value_rs", "bookers",
+                               "vans"]].copy()
+    return {"outlets": outlets, "distributors": distributors, "monthly": monthly}
+
+
+def demo(seed: int = 7):
+    """Synthetic city passed through the same import checks as a company's own data."""
+    from .ingest import prepare
+    return prepare(to_input_tables(generate(seed)))

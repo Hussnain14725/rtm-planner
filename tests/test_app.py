@@ -13,7 +13,7 @@ def test_app_runs_without_errors():
     t = time.time()
     at = AppTest.from_file(str(APP), default_timeout=300).run()
     assert not at.exception
-    assert len(at.tabs) == 7
+    assert len(at.tabs) == 8
     labels = [m.label for m in at.metric]
     assert "Numeric distribution" in labels
     assert time.time() - t < 120

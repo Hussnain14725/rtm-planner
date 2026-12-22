@@ -63,6 +63,8 @@ def _finish(did: str, outlets: pd.DataFrame, res: PlanResult, a: Assumptions, tr
 
 def summarise(name: str, description: str, plans: dict[str, DistributorPlan], universe: int,
               a: Assumptions) -> ScenarioResult:
+    if not plans:
+        raise ValueError("No distributor serves any outlet, so there is no plan to measure.")
     active = sum(len(p.outlets) for p in plans.values())
     beats = pd.concat([p.result.beats for p in plans.values()], ignore_index=True)
     k = plan_kpis(beats, a)
@@ -106,16 +108,28 @@ class Baseline:
 def run_baseline(data: dict, a: Assumptions = DEFAULT) -> Baseline:
     outlets, dists = data["outlets"], data["distributors"]
     depots = depots_of(dists)
-    plans = {}
-    for did in dists.distributor_id:
+    plans, rebuilt = {}, []
+    for r in dists.itertuples():
+        did = r.distributor_id
         o = outlets[outlets.distributor_id == did].copy()
-        o["beat_day"] = o.beat_day.astype(int)
-        o["fortnight_week"] = assign_fortnight(o)
+        if o.empty:
+            continue
+        if o.beat_day.notna().all() and o.booker_id.notna().all():
+            o["beat_day"] = o.beat_day.astype(int)
+            o["fortnight_week"] = assign_fortnight(o)
+        else:
+            # no usable beats given: today's team on the planner's beats
+            o = build_beats(o.drop(columns=["booker_id", "beat_day"]), max(int(r.bookers), 1), did, a)
+            rebuilt.append(did)
         res = evaluate_plan(o, {did: depots[did]}, a, keep_routes=True)
         plans[did] = _finish(did, o, res, a)
-    current = summarise("Today", "Current coverage and hand-drawn beats", plans, len(outlets), a)
+    desc = "Current coverage and today's beats"
+    if rebuilt:
+        desc += f" (no beats given for {', '.join(rebuilt)}: planner's beats with today's team used instead)"
+    current = summarise("Today", desc, plans, len(outlets), a)
+    current.summary["rebuilt_today"] = rebuilt
     fuel = {d: p.kpis["fuel_rs_pm"] for d, p in plans.items()}
-    sc, mk = build_scorecard(data["monthly"], dists, outlets, fuel, a)
+    sc, mk = build_scorecard(data.get("monthly"), dists, outlets, fuel, a)
     opps = outlet_opportunities(outlets, dists, a)
     cells = cell_opportunities(opps, outlets, a)
     nd = numeric_distribution(outlets, "area")
@@ -160,8 +174,8 @@ def scenario_replan(b: Baseline) -> ScenarioResult:
     """Option B: same outlets, beats redrawn, fewest bookers that fit the day."""
     a, dists = b.a, b.data["distributors"]
     depots = depots_of(dists)
-    jobs = [(did, b.current.plans[did].outlets.drop(columns=["booker_id", "beat_day", "fortnight_week"]),
-             depots[did], a) for did in dists.distributor_id]
+    jobs = [(did, p.outlets.drop(columns=["booker_id", "beat_day", "fortnight_week"]), depots[did], a)
+            for did, p in b.current.plans.items()]
     plans = dict(parallel_map(_replan_one, jobs))
     return summarise("Redraw beats", "Same outlets; beats redrawn and bookers right-sized", plans,
                      len(b.data["outlets"]), a)
@@ -207,7 +221,9 @@ def scenario_same_bookers_more_outlets(b: Baseline) -> ScenarioResult:
     opps = b.opportunities
     jobs = []
     for r in dists.itertuples():
-        did, n = r.distributor_id, int(r.bookers)
+        did, n = r.distributor_id, max(int(r.bookers), 1)
+        if did not in b.current.plans:
+            continue
         base = b.current.plans[did].outlets.drop(columns=["booker_id", "beat_day", "fortnight_week"]).copy()
         base["is_new"] = False
         cand = opps[(opps.suggested_distributor == did) & ~opps.needs_new_distributor]
@@ -252,7 +268,7 @@ def scenario_new_distributor(b: Baseline, area: str = "Shahdara", name: str = "N
 def compare(results: list[ScenarioResult]) -> pd.DataFrame:
     rows = {r.name: r.summary for r in results}
     df = pd.DataFrame(rows)
-    df = df.drop(index=[i for i in df.index if i == "new_distributor"], errors="ignore")
+    df = df.drop(index=["new_distributor", "rebuilt_today"], errors="ignore")
     return df
 
 

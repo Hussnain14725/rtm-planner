@@ -3,17 +3,18 @@
 | | |
 |---|---|
 | Document | RTM-SRS |
-| Version | 1.0, 20 December 2026 |
-| Status | Baselined for release 0.1.0 |
+| Version | 1.1, 22 December 2026 |
+| Status | Baselined for release 0.2.0 (adds FR-16 to FR-21: own data in, action plan out) |
 | Structure | Follows the content of ISO/IEC/IEEE 29148:2018 (stakeholder and system requirements), trimmed for a single-developer project |
 
 ## 1. Purpose and scope
 
 The route-to-market planner helps sales and distribution managers of a fast-moving consumer goods (FMCG) company decide
 where to extend outlet coverage, which distributors to grow, fix or replace, and how many order bookers and beats a
-territory needs. It runs on synthetic data for one city and is a demonstration of method, not a production system.
+territory needs. Since 0.2.0 it runs end to end on a company's own data: load outlet, distributor and sales files,
+have them checked, run the analysis and download an action plan. A synthetic city is included as a demo.
 
-Out of scope for 0.1.0: live DMS or ERP integration, user accounts, multi-city data, real road networks.
+Out of scope for 0.2.0: live DMS or ERP integration, user accounts, multi-city data, real road networks.
 
 ## 2. Stakeholders and their needs
 
@@ -44,6 +45,12 @@ Out of scope for 0.1.0: live DMS or ERP integration, user accounts, multi-city d
 | FR-13 | The system shall show the rupee impact both as measured on the synthetic city and as the brief's worked example with editable inputs. | SN-05 | Should |
 | FR-14 | The system shall provide a dashboard where the main assumptions can be changed and all outputs update. | all | Must |
 | FR-15 | The system shall let the user download the data tables as CSV. | SN-05 | Could |
+| FR-16 | The system shall accept a company's own outlets, distributors and (optionally) monthly sales as one Excel workbook or as CSV files, match common header names, and provide an input template that explains every column. | all | Must |
+| FR-17 | The system shall check the input and report every problem with its level (error, warning, note), row count and examples. Errors stop the analysis; repairs (swapped coordinates, classes from potential, duplicates) are reported, never silent. | all | Must |
+| FR-18 | The system shall still plan when optional data is missing: no monthly sales (coverage-only scorecard), no current beats (today's team on the planner's beats), no booker counts (counted or estimated). | all | Must |
+| FR-19 | The system shall export an action plan workbook: summary of decisions, distributor actions, journey plan per booker, day, week and stop, booker workloads, outlets to add, white space, scenarios, assumptions and data checks. | SN-01 to SN-04 | Must |
+| FR-20 | The system shall let the user save the assumptions to a file and load them again. | SN-05 | Should |
+| FR-21 | The system shall run the whole flow from the command line: template, demo data, check, plan. | all | Should |
 
 ## 4. Non-functional requirements
 

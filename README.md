@@ -12,8 +12,10 @@ every quarter:
 4. **What happens if we change the setup?** Redraw beats, keep the team and add outlets, or appoint a new distributor,
    compared side by side before anyone acts.
 
-It runs on a synthetic Lahore-style city: real neighbourhood names, but every outlet, distributor and sale is made up.
-The outputs show the method, not a real market answer.
+It works end to end on a company's own data: download the template, fill in outlets, distributors and (optionally)
+monthly sales, upload it, read the data check, explore the analysis and download an action plan in Excel with a
+journey plan for every booker. A synthetic Lahore-style city is included as a demo: real neighbourhood names, but every
+outlet, distributor and sale is made up.
 
 ## How it is used today, and what changes
 
@@ -26,7 +28,7 @@ case rarely sit on the same page. This planner puts them together and makes a re
 | Question | Answer from the planner |
 |----------|-------------------------|
 | Coverage | Numeric distribution is 54%. Shahdara (about 800 outlets) has no distributor within reach. |
-| Distributors | Canal Distributors is loading stock (68 stock days, ROI 11%); Johar Enterprises covers only 42% of its territory; Model Town Agencies fills 79% of orders; Ravi Traders is healthy. These are the profiles planted in the data. |
+| Distributors | Canal Distributors is loading stock (68 stock days); Johar Enterprises covers only 42% of its territory; Model Town Agencies fills 79% of orders; Ravi Traders is healthy. These are the profiles planted in the data. |
 | Bookers | Today's 4,935 outlets need 36 bookers with redrawn beats, against 45 today. |
 | Same team, more outlets | The same 45 bookers can cover about 7,300 outlets (numeric distribution 80%). |
 | New distributor | A standalone distributor in Shahdara would earn about 0% ROI, well below the 25% a distributor needs. The planner points to a sub-distributor arrangement or a higher incentive instead. |
@@ -45,7 +47,45 @@ pip install -r requirements.txt
 streamlit run app/streamlit_app.py
 ```
 
-The synthetic data is generated on first run (fixed seed). To regenerate it: `python -m rtm.generate`.
+The dashboard opens on the demo city. Choose **My data** in the sidebar to upload your own.
+
+## Use it with your own data
+
+1. **Get the template.** Sidebar: *Download input template*, or `python -m rtm template my_data.xlsx`. The *Read me*
+   sheet explains every column. Only `outlets` (code, latitude, longitude, plus class or potential) and
+   `distributors` (code, warehouse location) are required. `monthly` sales, today's bookers and beats are optional.
+   Common header names such as *Shop ID*, *Latitude* or *DSR ID* are recognised.
+2. **Upload it.** Sidebar: *My data*. One workbook or several CSV files.
+3. **Read the data check.** Every problem is listed with its row count and examples. Errors (a missing column, too
+   few usable outlets) stop the analysis. Warnings say what was set aside or repaired, such as swapped
+   latitude/longitude, outlets at 0,0, duplicate codes or unknown distributor codes. Notes say what the planner
+   filled in, such as classes from potential or booker counts from today's beats.
+4. **Explore.** Coverage gaps, scorecard, bookers and beats, scenarios and impact, all on your data. Adjust the
+   assumptions in the sidebar and save them as a `.json` file to reuse.
+5. **Download the action plan.** *Action plan* tab. The workbook has these sheets:
+
+| Sheet | Contents |
+|-------|----------|
+| Summary | Today vs the chosen plan, and every decision in one line |
+| Distributor actions | Scorecard with issues, reasons and the suggested action |
+| Journey plan | Distributor, booker, day, fortnight week, stop number, outlet, location; new outlets marked |
+| Booker days | Calls, km and minutes of every beat day, flagged if over time |
+| Outlets to add | New outlets with their booker, first visit day and expected sales |
+| White space | Areas that need a new distributor |
+| Scenarios | All options side by side |
+| Assumptions | Every planning number used |
+| Data checks | The import report |
+
+The same flow runs without the dashboard:
+
+```bash
+python -m rtm check my_data.xlsx                     # data check only
+python -m rtm plan my_data.xlsx --out plan.xlsx      # check, plan and write the action plan
+python -m rtm plan my_data.xlsx --scenario replan --assumptions rtm_assumptions.json
+python -m rtm demo-data demo_input.xlsx              # the demo city as a filled example
+```
+
+Uploaded data is processed on the machine running the planner and is not stored.
 
 ## Dashboard
 
@@ -57,7 +97,8 @@ The synthetic data is generated on first run (fixed seed). To regenerate it: `py
 | Bookers and beats | ASM / TSO | Bookers needed per distributor, one booker's day today vs redrawn on a map |
 | Scenarios | Head of Distribution | Today vs three options on the same measures; new-distributor viability |
 | Impact | Finance | Rupee effect measured on the city and the brief's worked example |
-| Data | Reviewer | All tables, downloadable as CSV |
+| Action plan | ASM / TSO | Build and download the action plan workbook, with a preview of the journey plan |
+| Data check | Everyone | The import report and the cleaned tables, downloadable as CSV |
 
 Every main assumption (strike rate, call cap, visit policy, booker pay, petrol, win share) can be changed in the
 sidebar.
@@ -97,19 +138,21 @@ ruff check .
 pytest
 ```
 
-24 tests cover every functional requirement, including a check that the scorecard catches each planted distributor
-problem and a smoke test of the whole dashboard. CI runs lint and tests on Python 3.11 to 3.13.
+36 tests cover every functional requirement. They include a check that the scorecard catches each planted
+distributor problem, a deliberately messy upload that must be repaired and reported, the action plan workbook, the
+command line, and a smoke test of the whole dashboard. CI runs lint and tests on Python 3.11 to 3.13.
 
 ## Limits
 
 - Synthetic data only. Potential scores and costs are assumptions a company would replace with its own sales history.
 - Distances are straight-line distances times a road factor, not a road network.
-- One city, one company. No live DMS or ERP connection.
+- One city, one company per run. No live DMS or ERP connection: data comes in as a file export.
 
 ## Project layout
 
 ```
-rtm/            planning engine (config, generate, coverage, scorecard, sizing, routing, economics, planner, impact)
+rtm/            planning engine (config, schema, ingest, generate, coverage, scorecard, sizing, routing,
+                economics, planner, impact, export, templates, command line)
 sql/            scorecard SQL views
 app/            Streamlit dashboard
 tests/          pytest suite, one docstring per requirement verified

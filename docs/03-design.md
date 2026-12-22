@@ -3,10 +3,19 @@
 | | |
 |---|---|
 | Document | RTM-SDD |
-| Version | 1.0, 20 December 2026 |
+| Version | 1.1, 22 December 2026 |
 | Structure | Views and decisions in the spirit of ISO/IEC/IEEE 42010 (architecture description), kept short |
 
 ## 1. Context
+
+End-to-end flow (0.2.0):
+
+```
+ template.xlsx ──▶ company fills it ──▶ upload / CLI ──▶ ingest: read, match headers, check, repair, report
+                                                              │ errors stop here (Data check)
+                                                              ▼
+                               planner: baseline, scenarios ──▶ dashboard ──▶ action plan workbook (.xlsx)
+```
 
 ```
  Synthetic data (CSV)          Planning engine (Python package rtm)            Dashboard (Streamlit)
@@ -36,7 +45,12 @@
 | `rtm/economics.py` | Distributor P&L, ROI, cost per case | FR-04, FR-11 |
 | `rtm/planner.py` | Baseline and the three scenarios, comparison tables | FR-08 to FR-12 |
 | `rtm/impact.py` | Measured levers and the brief's worked example | FR-13 |
-| `app/streamlit_app.py` | Dashboard | FR-14, FR-15, NFR-06 |
+| `rtm/schema.py` | Input data contract: tables, columns, aliases, examples | FR-16 |
+| `rtm/ingest.py` | Read workbook or CSVs, check, repair, report; fill optional data | FR-16, FR-17, FR-18 |
+| `rtm/templates.py` | Input template and demo-input workbooks | FR-16 |
+| `rtm/export.py` | Action plan workbook, journey plan | FR-19 |
+| `rtm/__main__.py` | Command line | FR-21 |
+| `app/streamlit_app.py` | Dashboard: data, assumptions (save/load), analysis, action plan | FR-14, FR-15, FR-20, NFR-06 |
 
 ## 3. Data model
 
@@ -79,3 +93,6 @@ booker pay, fuel, vans, warehouse, overheads. ROI = annual profit / (stock at co
 | DD-04 | Parallel processes only where the OS can fork; serial otherwise | Spawn would re-run the dashboard script on Windows and macOS | Threads (slower: native libraries compete for cores) |
 | DD-05 | Streamlit dashboard | One language, quick to review, runs locally | Power BI (needs a licence and cannot run the optimiser) |
 | DD-06 | All assumptions in one frozen config | Traceable to the assumptions register; scenarios are copies with changes | Constants spread across modules |
+| DD-07 | The demo city goes through the same import checks as uploaded data | One code path, so the demo proves the import too | Separate loader for demo data |
+| DD-08 | Repair-and-report rather than reject on row-level problems; reject only when more than 20% of outlets are unusable | Real exports are messy; a manager should get a plan and a to-do list, not a refusal | Strict rejection of any bad row |
+| DD-09 | Excel as the output format | It is what TSOs and ASMs already use for the PJP | PDF report (not editable), database export |
